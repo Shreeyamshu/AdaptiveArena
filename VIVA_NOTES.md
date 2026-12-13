@@ -34,23 +34,27 @@ waves, a boss and adaptive AI — it provides the verified base those later phas
 
 ## 3. Asset provenance (where everything came from)
 
-**Short answer: no external, downloaded, or Asset Store content is used.** The project
-is fully reproducible from code and Unity's built-in primitives.
+**Short answer: the gameplay layer uses no downloaded content; the Phase 1.5 environment
+uses five CC0 art kits.** Player, enemy, weapons and the base arena are built-in primitives.
+The environment props are imported Quaternius/Kenney CC0 FBX models, normalised into 559
+generated wrapper prefabs by `EnvironmentAssetBuilder`.
 
 | Asset type | Source / how it was made |
 | --- | --- |
-| 3D geometry (arena, walls, north gate, recessed spawn alcoves, cover, pillars, rocks, trees, player body, enemy body, gun/sword meshes) | Unity **built-in primitives** (`Cube`, `Cylinder`, `Sphere`, `Capsule`) instantiated, scaled and positioned by `ArenaBuilder.cs` |
-| Materials (14) | Created by `ArenaBuilder.MakeMaterial()` using the built-in **Standard** shader; each sets base colour, smoothness, metallic and optional emission. Saved as `.mat` files |
-| Textures | **None** — no image textures imported; flat material colours only |
-| Models / rigs / animations | **None** — placeholder primitives; sword has a tiny code-driven swing rotation |
-| Audio | **None** — `AudioSource`/clip fields exist but are unassigned (future work) |
+| Base geometry (walls, ground, cover, spawn alcoves, player body, enemy body, gun/sword meshes) | Unity **built-in primitives** (`Cube`, `Cylinder`, `Sphere`, `Capsule`) instantiated, scaled and positioned by `ArenaBuilder.cs` |
+| Environment props (ruin facades, towers, arches, pillars, rocks, trees, bushes, grass, rubble, graveyard props) | **CC0** kits: Quaternius *Ultimate Modular Ruins* and *Ultimate Nature*; Kenney *Castle Kit*, *Nature Kit*, *Graveyard Kit*. Imported FBX (738 files, 1,514 files total, 33.4 MB) live in `Assets/ThirdParty/`; `EnvironmentAssetBuilder` generates 559 wrapper prefabs in `Assets/_Project/Prefabs/Environment/` and rebuilds `EnvironmentKit.asset` |
+| Materials (16) | `ArenaBuilder.MakeMaterial()` uses the built-in **Standard** shader for 15 materials; `M_Sky_Twilight.mat` is a procedural `Skybox/Procedural` material. Environment wrappers use the kits' imported Standard materials |
+| Textures | Four kit PNGs (one each for Castle, Graveyard and Ruins; none for the Nature kits); player/enemy materials are flat colours |
+| Character models / rigs / animations | **None** - player and enemy are primitives; the sword has a small code-driven swing |
+| Audio | **None** - `AudioSource`/clip fields exist but are unassigned (future work) |
 | Font | Unity built-in **LegacyRuntime.ttf** (fallback Arial) |
 | NavMesh | **Baked** at build time by `NavMeshSurface.BuildNavMesh()` and saved as `Assets/_Project/Data/ArenaNavMesh.asset` |
-| Scene / prefabs | Generated and saved by `ArenaBuilder.cs` (`EditorSceneManager.SaveScene`, `PrefabUtility.SaveAsPrefabAsset`) |
+| Scene / prefabs | Generated and saved by `ArenaBuilder.cs` and `EnvironmentAssetBuilder.cs` |
 | Package | `com.unity.ai.navigation` 1.1.5 from Unity's registry, resolved from the local package cache |
 
-The `.unity` / `.prefab` / `.mat` files are YAML because Unity stores text assets that
-way — they are normal Unity assets, not files you need to process manually.
+Every kit ships its own `License.txt` declaring CC0; see `THIRD_PARTY_ASSETS.md`. The
+`.unity` / `.prefab` / `.mat` files are YAML because Unity stores text assets that way -
+they are normal Unity assets, not files you need to process manually.
 
 ---
 
@@ -80,12 +84,13 @@ scene in text form.
 It performs these steps:
 
 1. Resolve layer indices/masks (`Player`, `Enemy`, `Environment`).
-2. Create/refresh the 14 Standard materials.
+2. Create/refresh the 15 Standard materials.
 3. Create an empty scene and configure lighting (moon directional light, trilight
    ambient, exponential-squared fog).
-4. Build the environment from primitives (64×64 ground, walls with 3 openings, a north
+4. Build the base arena from primitives (64×64 ground, walls with 3 openings, a north
    gate frame + glow, recessed side spawn alcoves, cover, pillars, rocks, trees, roots,
-   light sources).
+   light sources). Then place the CC0 environment props via `EnvironmentAssetBuilder`
+   wrappers and `ArenaBuilder`.
 5. Build the ground NavMesh with `NavMeshSurface` (`CollectObjects.All`,
    `PhysicsColliders`) and export `ArenaNavMesh.asset`.
 6. Create spawn anchors and 8 patrol points.
@@ -104,7 +109,7 @@ machine without importing art.
 
 ## 6. Scene contents (quick facts)
 
-- Scene: `Assets/_Project/Scenes/Arena.unity` — **110 GameObjects**, text YAML.
+- Scene: `Assets/_Project/Scenes/Arena.unity` - **462 GameObjects**, text YAML.
 - Arena: **64 × 64** ground; walls at ±32.5 with a **north gate** and two **recessed side
   spawn alcoves** (the side spawns are deliberately not gate-shaped).
 - Cover: 4 central blocks + 2 low ruin walls + 4 outer blocks; 6 pillars (1 fallen);
@@ -115,7 +120,7 @@ machine without importing art.
   - `MinionSpawnPoint_Left` **(−33, 0, 0)** — inside the left alcove
   - `MinionSpawnPoint_Right` **(33, 0, 0)** — inside the right alcove
 - 8 patrol waypoints around the arena.
-- Lighting: cool moonlight, fog (density 0.010), warm north gate light, cool alcove lights.
+- Lighting: cool moonlight, fog (density 0.005), warm north gate light, cool alcove lights.
 
 ---
 
@@ -255,12 +260,12 @@ Derived balance: gun kills in 3 hits, sword in 2; enemy kills the player in 10 h
    camera targets player; anchors at exact expected positions; enemy prefab has
    NavMeshAgent/Health/BasicEnemy/Collider and is on Enemy layer; scene in Build Settings;
    baked NavMesh asset exists; NavMesh covers centre, player spawn, both recessed side
-   alcoves and the boss anchor. **44/44 checks pass.**
+   alcoves and the boss anchor. **44/44 checks pass** (closeout re-run 2026-12-13).
 3. **Play Mode smoke test** (`SMOKE_PASS`): exactly **2 enemies spawned**, both **on the
    NavMesh**, FSM initialised in **Patrol**; Player and all components present; gun and
    sword switch, fire/swing and record telemetry; wheel `CycleWeapon` changes the weapon;
    `V` camera toggle changes view and toggles back; enemy health decreases when damaged;
-   **0 runtime exceptions**. **19/19 checks pass.**
+   **0 runtime exceptions**. **19/19 checks pass** (closeout re-run 2026-12-13).
 4. **Manual checklist** (see README) for human feel/playtesting.
 
 Honest disclosure: verification was automated/headless (batch compile, static checks,
@@ -317,8 +322,9 @@ A: `ArenaBuilder` regenerates scene, prefabs, materials and NavMesh deterministi
 from code. It runs from the menu or in batch mode.
 
 **Q: What are the Phase 1 limitations?**
-A: No waves, boss, adaptive AI, scoring, audio or save system; placeholder art; player
-death does not reload the scene; telemetry is recorded but not consumed.
+A: No waves, boss, adaptive AI, scoring, audio or save system; the environment props are
+CC0 but the player and enemy are still primitives; player death does not reload the scene;
+telemetry is recorded but not consumed.
 
 **Q: What is next?**
 A: Wave manager → boss → adaptive layer consuming telemetry → audio/VFX/UI polish.
@@ -349,11 +355,16 @@ Assets/_Project/Scenes/Arena.unity     Generated playable scene
 Assets/_Project/Data/ArenaNavMesh.asset
 Assets/_Project/Prefabs/Player/Player.prefab
 Assets/_Project/Prefabs/Enemies/BasicEnemy.prefab
-Assets/_Project/Materials/*.mat        14 generated materials
-Assets/_Project/Scripts/...            20 runtime scripts (Player, Combat, Enemies, AI, Environment, UI, Data, Managers)
+Assets/_Project/Materials/*.mat        16 materials (15 Standard + procedural skybox)
+Assets/_Project/Scripts/...            21 runtime scripts (Player, Combat, Enemies, AI, Environment, UI, Data, Managers)
 Assets/_Project/Editor/ArenaBuilder.cs
+Assets/_Project/Editor/EnvironmentAssetBuilder.cs
 Assets/_Project/Editor/Phase1Validator.cs
 Assets/_Project/Editor/PlayModeSmokeTest.cs
+Assets/_Project/Editor/Phase1_5Screenshot.cs
+Assets/_Project/Data/EnvironmentKit.asset
+Assets/_Project/Prefabs/Environment/   559 generated wrapper prefabs
+Assets/ThirdParty/                     Five CC0 kits (Quaternius, Kenney) + License.txt files
 Packages/manifest.json                 ai.navigation 1.1.5
 ProjectSettings/...                    layers, serialization, build settings
 ```

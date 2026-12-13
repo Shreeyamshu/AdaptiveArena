@@ -1,7 +1,6 @@
-# Adaptive Arena — Phase 1 (Foundation Prototype)
+# Adaptive Arena — Phase 1 + 1.5 (Foundation + Environment Polish)
 
-Adaptive Arena is a wave-based survival prototype. This repository currently contains
-**Phase 1: a playable foundation** — a ruined 64 × 64 arena, a third-person player (with an
+Adaptive Arena is a wave-based survival prototype. This repository currently contains **Phase 1 plus the Phase 1.5 environment polish**: a ruined 64 x 64 arena, a third-person player (with an
 optional first-person view) carrying a gun and a sword, a telemetry component that records
 the player's combat behaviour, one basic enemy driven by a small finite-state machine, and a
 prototype side-alcove spawner.
@@ -75,15 +74,37 @@ The north gate anchor (`BossSpawnPoint`) is intentionally unused in this phase.
 
 ---
 
+## What Phase 1.5 Adds
+
+- **CC0 environment art** - Quaternius *Ultimate Modular Ruins* / *Ultimate Nature* and
+  Kenney *Castle* / *Nature* / *Graveyard* kits (33.4 MB, 738 FBX) imported under
+  `Assets/ThirdParty/`.
+- **559 generated wrapper prefabs** in `Assets/_Project/Prefabs/Environment/`, produced by
+  `EnvironmentAssetBuilder` (normalised scale/rotation, colliders, static flags, layer 10),
+  and the `Assets/_Project/Data/EnvironmentKit.asset` catalogue used by `ArenaBuilder`.
+- **Lighting pass** - cool directional moonlight with soft shadows, trilight ambient,
+  exponential-squared fog (density 0.005), warm north-gate and cool alcove point lights.
+- **Procedural twilight skybox** - `M_Sky_Twilight.mat` (no sun disk).
+- **Ruined north gate, stone corner towers and modular wall facades.**
+- Lighting is written into the scene's `RenderSettings` by `ArenaBuilder.ConfigureLighting()`;
+  no separate `LightingSettings` asset is used because the project has no baked lightmaps/GI
+  and therefore no lighting profile to switch.
+
+See [`THIRD_PARTY_ASSETS.md`](THIRD_PARTY_ASSETS.md) for licences and provenance.
+
+---
+
 ## Project Layout
 
 ```
 Assets/_Project/
   Scenes/Arena.unity              Generated, text-serialized arena scene
   Data/ArenaNavMesh.asset         Baked NavMesh (kept external so scene stays text)
+  Data/EnvironmentKit.asset       Catalogue of generated environment wrappers
   Prefabs/
     Player/Player.prefab
     Enemies/BasicEnemy.prefab
+    Environment/                  559 generated CC0 wrappers (5 kit folders)
   Materials/                      Generated arena/character/weapon materials
   Scripts/
     Player/   PlayerMotor, ThirdPersonCamera, PlayerHealth
@@ -93,12 +114,15 @@ Assets/_Project/
               AttackState, ReturnToPatrolState
     Environment/ PrototypeSideGateSpawner
     UI/       HUDController
-    Data/     PlayerTelemetry
+    Data/     PlayerTelemetry, EnvironmentKit
     Managers/ GameManager
   Editor/
     ArenaBuilder.cs               Rebuilds the whole scene/prefabs/materials/NavMesh
+    EnvironmentAssetBuilder.cs    Rebuilds the 559 wrappers + EnvironmentKit catalog
     Phase1Validator.cs            Static scene/config validation
     PlayModeSmokeTest.cs          Optional automated Play Mode smoke test
+    Phase1_5Screenshot.cs         Captures the five review screenshots
+Assets/ThirdParty/               Imported CC0 kits (see THIRD_PARTY_ASSETS.md)
 ```
 
 Layers used: `Player` (8), `Enemy` (9), `Environment` (10).
@@ -111,6 +135,8 @@ Layers used: `Player` (8), `Enemy` (9), `Environment` (10).
 
 - **Adaptive Arena → Build Phase 1 Arena Scene** — regenerates the scene, prefabs,
   materials and baked NavMesh. *Warning: overwrites generated assets.*
+- **Adaptive Arena -> Rebuild Environment Wrappers** - rebuilds the 559 wrapper prefabs and
+  `EnvironmentKit.asset` from `Assets/ThirdParty/` (batch: `EnvironmentAssetBuilder.BuildBatch`).
 - **Adaptive Arena → Validate Phase 1 Scene** — static checks (layers, objects,
   components, anchors, prefab, build settings, NavMesh coverage).
 - **Adaptive Arena → Run Play Mode Smoke Test** — enters play mode, waits ~3 s, and
@@ -132,11 +158,16 @@ $project = "C:\Users\user\AdaptiveArena"
 & $unity -batchmode -nographics -projectPath $project `
   -executeMethod AdaptiveArena.EditorTools.PlayModeSmokeTest.RunBatch `
   -logFile .\smoke.log
+
+# Rebuild the CC0 environment wrappers + EnvironmentKit (optional)
+& $unity -batchmode -nographics -quit -projectPath $project `
+  -executeMethod AdaptiveArena.EditorTools.EnvironmentAssetBuilder.BuildBatch `
+  -logFile .\envbuild.log
 ```
 
 Expected log markers: `VALIDATION_PASS` and `SMOKE_PASS`.
 
-### Verified results
+### Verified results (closeout re-run 2026-12-13)
 
 - Compile: **0 errors, 0 warnings**.
 - Static validation: **44/44 checks pass** (`RESULT: PASS`, `VALIDATION_PASS`).
@@ -144,6 +175,8 @@ Expected log markers: `VALIDATION_PASS` and `SMOKE_PASS`.
   spawned and on the NavMesh, FSM initialised, gun/sword switch (`1`/`2` and wheel cycle)
   and record attacks, `V` camera toggle changes and restores the view, enemy health
   decreases, 0 runtime exceptions.
+- Evidence logs: `%TEMP%\opencode\unity_phase15_closeout_validate.log` and
+  `unity_phase15_closeout_smoke.log` (2026-12-13).
 
 ### Manual play checklist
 
@@ -162,8 +195,11 @@ Expected log markers: `VALIDATION_PASS` and `SMOKE_PASS`.
 - No boss, waves, adaptive AI, scoring, audio, or save system.
 - Enemy AI is a simple FSM; no adaptive/conditional spawning yet.
 - Telemetry is recorded but not consumed by any system.
-- Scene/prefabs/materials/NavMesh are generated by `ArenaBuilder`; edit the builder and
-  rebuild, or edit generated assets directly (regeneration will overwrite them).
+- Environment wrappers and `EnvironmentKit.asset` are generated by `EnvironmentAssetBuilder`,
+  and the scene/prefabs/materials/NavMesh by `ArenaBuilder`; edit the builders and rebuild,
+  or edit generated assets directly (regeneration will overwrite them).
+- Environment art comes from CC0 kits; the player, enemy, gun and sword are still
+  primitives with no rigs or animations.
 - Player death disables movement/weapons but does not reload the scene.
 
 ## Suggested Next Phase
