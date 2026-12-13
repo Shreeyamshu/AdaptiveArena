@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -30,6 +31,7 @@ namespace AdaptiveArena.EditorTools
         private const string MaterialFolder = "Assets/_Project/Materials";
         private const string EnemyPrefabPath = "Assets/_Project/Prefabs/Enemies/BasicEnemy.prefab";
         private const string PlayerPrefabPath = "Assets/_Project/Prefabs/Player/Player.prefab";
+        private const string EnvironmentKitPath = "Assets/_Project/Data/EnvironmentKit.asset";
 
         private static int _layerPlayer;
         private static int _layerEnemy;
@@ -54,6 +56,10 @@ namespace AdaptiveArena.EditorTools
         private static Material _barkMat;
         private static Material _leafMat;
         private static Material _rockMat;
+        private static Material _ruinTowerMat;
+
+        private static EnvironmentKit _environmentKit;
+        private static bool _environmentKitLoaded;
 
         // ------------------------------------------------------------------
         // Entry points
@@ -169,9 +175,12 @@ namespace AdaptiveArena.EditorTools
             BuildPerimeterWalls(t);
             BuildSideSpawnAlcoves(t);
             BuildNorthGate(t);
+            BuildRuinWallFacades(t);
+            BuildCornerTowers(t);
             BuildCentralCover(t);
             BuildPillars(t);
             BuildRocksAndTrees(t);
+            BuildEnvironmentDetails(t);
             BuildGateLights();
 
             return arena;
@@ -198,10 +207,46 @@ namespace AdaptiveArena.EditorTools
         private static void BuildNorthGate(Transform parent)
         {
             // North gate (future boss entrance) — the only formal "entrance" gate.
-            BuildBox("Gate_North_PillarL", parent, new Vector3(-4f, 2.5f, 32.5f), new Vector3(1.2f, 5f, 1.2f), Quaternion.identity, _gateMat);
-            BuildBox("Gate_North_PillarR", parent, new Vector3(4f, 2.5f, 32.5f), new Vector3(1.2f, 5f, 1.2f), Quaternion.identity, _gateMat);
-            BuildBox("Gate_North_Lintel", parent, new Vector3(0f, 5f, 32.5f), new Vector3(9.2f, 1f, 1.2f), Quaternion.identity, _gateMat);
-            BuildBox("Gate_North_Glow", parent, new Vector3(0f, 5.6f, 32.5f), new Vector3(7f, 0.25f, 0.25f), Quaternion.identity, _glowWarm);
+            EnvironmentKit kit = LoadEnvironmentKit();
+            if (kit == null)
+            {
+                return;
+            }
+
+            GameObject arch = FindPrefab(kit.arches, "Wall_ArchGothic");
+            if (arch == null)
+            {
+                arch = FindPrefab(kit.arches, "Wall_ArchRound");
+            }
+            BuildEnvironmentPrefab("Gate_North_RuinArch", parent,
+                new Vector3(0f, 0f, 31.78f), Quaternion.Euler(0f, 180f, 0f),
+                new Vector3(2.0f, 1.25f, 2.0f), arch, true);
+
+            GameObject flag = FindPrefab(kit.props, "Flag_Wall2");
+            if (flag == null)
+            {
+                flag = FindPrefab(kit.props, "Flag_Wall");
+            }
+            if (flag != null)
+            {
+                BuildEnvironmentPrefab("Gate_North_Flag_L", parent,
+                    new Vector3(-4.9f, 2.6f, 31.5f), Quaternion.Euler(0f, 180f, 0f),
+                    new Vector3(1.2f, 1.2f, 1.2f), flag, false);
+                BuildEnvironmentPrefab("Gate_North_Flag_R", parent,
+                    new Vector3(4.9f, 2.6f, 31.5f), Quaternion.Euler(0f, 180f, 0f),
+                    new Vector3(1.2f, 1.2f, 1.2f), flag, false);
+            }
+
+            GameObject torch = FindPrefab(kit.props, "Torch");
+            if (torch != null)
+            {
+                BuildEnvironmentPrefab("Gate_North_Torch_L", parent,
+                    new Vector3(-4.8f, 2.0f, 31.3f), Quaternion.identity,
+                    new Vector3(1.2f, 1.2f, 1.2f), torch, false);
+                BuildEnvironmentPrefab("Gate_North_Torch_R", parent,
+                    new Vector3(4.8f, 2.0f, 31.3f), Quaternion.identity,
+                    new Vector3(1.2f, 1.2f, 1.2f), torch, false);
+            }
         }
 
         /// <summary>
@@ -238,59 +283,224 @@ namespace AdaptiveArena.EditorTools
                 new Vector3(side * 33.25f, 0.03f, 0f), new Vector3(1.2f, 0.06f, 3.5f),
                 Quaternion.identity, _glowCool);
             RemoveCollider(glow);
+
+            EnvironmentKit kit = LoadEnvironmentKit();
+            if (kit == null)
+            {
+                return;
+            }
+
+            GameObject arch = FindPrefab(kit.arches, "Arch_Gothic");
+            if (arch == null)
+            {
+                arch = FindPrefab(kit.arches, "Arch_Round");
+            }
+            if (arch != null)
+            {
+                Quaternion rotation = Quaternion.Euler(0f, side < 0f ? 90f : -90f, 0f);
+                BuildEnvironmentPrefab("SpawnAlcove_" + label + "_RuinArch", parent,
+                    new Vector3(side * 32.12f, 0f, 0f), rotation,
+                    new Vector3(1.8f, 1.05f, 1.0f), arch, false);
+            }
         }
 
         private static void BuildCentralCover(Transform parent)
         {
-            BuildBox("Cover_NE", parent, new Vector3(8f, 1f, 8f), new Vector3(3f, 2f, 3f), Quaternion.identity, _mossMat);
-            BuildBox("Cover_NW", parent, new Vector3(-8f, 1f, 8f), new Vector3(3f, 2f, 3f), Quaternion.identity, _mossMat);
-            BuildBox("Cover_SE", parent, new Vector3(8f, 1f, -8f), new Vector3(3f, 2f, 3f), Quaternion.identity, _mossMat);
-            BuildBox("Cover_SW", parent, new Vector3(-8f, 1f, -8f), new Vector3(3f, 2f, 3f), Quaternion.identity, _mossMat);
+            EnvironmentKit kit = LoadEnvironmentKit();
+            if (kit == null)
+            {
+                BuildBox("Cover_NE", parent, new Vector3(8f, 1f, 8f), new Vector3(3f, 2f, 3f), Quaternion.identity, _mossMat);
+                BuildBox("Cover_NW", parent, new Vector3(-8f, 1f, 8f), new Vector3(3f, 2f, 3f), Quaternion.identity, _mossMat);
+                BuildBox("Cover_SE", parent, new Vector3(8f, 1f, -8f), new Vector3(3f, 2f, 3f), Quaternion.identity, _mossMat);
+                BuildBox("Cover_SW", parent, new Vector3(-8f, 1f, -8f), new Vector3(3f, 2f, 3f), Quaternion.identity, _mossMat);
+                BuildBox("Cover_RuinWall_L", parent, new Vector3(-11f, 0.75f, 0f), new Vector3(2f, 1.5f, 6f), Quaternion.identity, _wallMat);
+                BuildBox("Cover_RuinWall_R", parent, new Vector3(11f, 0.75f, 0f), new Vector3(2f, 1.5f, 6f), Quaternion.identity, _wallMat);
+                BuildBox("Cover_Mid_NE", parent, new Vector3(20f, 1f, 20f), new Vector3(3f, 2f, 3f), Quaternion.identity, _stoneMat);
+                BuildBox("Cover_Mid_NW", parent, new Vector3(-20f, 1f, 20f), new Vector3(3f, 2f, 3f), Quaternion.identity, _stoneMat);
+                BuildBox("Cover_Mid_SE", parent, new Vector3(20f, 1f, -20f), new Vector3(3f, 2f, 3f), Quaternion.identity, _stoneMat);
+                BuildBox("Cover_Mid_SW", parent, new Vector3(-20f, 1f, -20f), new Vector3(3f, 2f, 3f), Quaternion.identity, _stoneMat);
+                return;
+            }
 
-            // Low ruined walls allow cover without closing the main lanes.
-            BuildBox("Cover_RuinWall_L", parent, new Vector3(-11f, 0.75f, 0f), new Vector3(2f, 1.5f, 6f), Quaternion.identity, _wallMat);
-            BuildBox("Cover_RuinWall_R", parent, new Vector3(11f, 0.75f, 0f), new Vector3(2f, 1.5f, 6f), Quaternion.identity, _wallMat);
+            Transform root = CreateEmpty("RuinCover", parent).transform;
+            BuildCoverCluster(root, kit, "Cover_NE", new Vector3(8f, 0f, 8f), 0f);
+            BuildCoverCluster(root, kit, "Cover_NW", new Vector3(-8f, 0f, 8f), 90f);
+            BuildCoverCluster(root, kit, "Cover_SE", new Vector3(8f, 0f, -8f), -90f);
+            BuildCoverCluster(root, kit, "Cover_SW", new Vector3(-8f, 0f, -8f), 180f);
 
-            // Outer cover so the larger arena still has protected lanes.
-            BuildBox("Cover_Mid_NE", parent, new Vector3(20f, 1f, 20f), new Vector3(3f, 2f, 3f), Quaternion.identity, _stoneMat);
-            BuildBox("Cover_Mid_NW", parent, new Vector3(-20f, 1f, 20f), new Vector3(3f, 2f, 3f), Quaternion.identity, _stoneMat);
-            BuildBox("Cover_Mid_SE", parent, new Vector3(20f, 1f, -20f), new Vector3(3f, 2f, 3f), Quaternion.identity, _stoneMat);
-            BuildBox("Cover_Mid_SW", parent, new Vector3(-20f, 1f, -20f), new Vector3(3f, 2f, 3f), Quaternion.identity, _stoneMat);
+            BuildRuinWallCover(root, kit, "Cover_RuinWall_L", new Vector3(-11f, 0f, 0f), 0f);
+            BuildRuinWallCover(root, kit, "Cover_RuinWall_R", new Vector3(11f, 0f, 0f), 0f);
+
+            BuildMidCover(root, kit, "Cover_Mid_NE", new Vector3(20f, 0f, 20f), 45f);
+            BuildMidCover(root, kit, "Cover_Mid_NW", new Vector3(-20f, 0f, 20f), -45f);
+            BuildMidCover(root, kit, "Cover_Mid_SE", new Vector3(20f, 0f, -20f), 135f);
+            BuildMidCover(root, kit, "Cover_Mid_SW", new Vector3(-20f, 0f, -20f), -135f);
+        }
+
+        private static void BuildCoverCluster(Transform parent, EnvironmentKit kit, string name, Vector3 position, float yRotation)
+        {
+            GameObject cluster = CreateEmpty(name, parent, position);
+            cluster.transform.localRotation = Quaternion.Euler(0f, yRotation, 0f);
+
+            GameObject wallA = FindPrefab(kit.ruinWalls, "Wall_Broken");
+            if (wallA == null) wallA = FindPrefab(kit.ruinWalls, "Wall");
+            GameObject wallB = FindPrefab(kit.ruinWalls, "Wall_Overgrown");
+            if (wallB == null) wallB = wallA;
+
+            BuildEnvironmentPrefab(name + "_WallA", cluster.transform, new Vector3(-0.9f, 0f, 0f),
+                Quaternion.identity, new Vector3(1.2f, 1.0f, 1.2f), wallA, true);
+            BuildEnvironmentPrefab(name + "_WallB", cluster.transform, new Vector3(0f, 0f, 0.9f),
+                Quaternion.Euler(0f, 90f, 0f), new Vector3(1.2f, 1.0f, 1.2f), wallB, true);
+
+            GameObject rock = FindPrefab(kit.rocks, "Rock_7");
+            BuildEnvironmentPrefab(name + "_Rock", cluster.transform, new Vector3(0.9f, 0f, -0.8f),
+                Quaternion.Euler(0f, 35f, 0f), new Vector3(1.1f, 0.9f, 1.1f), rock, true);
+
+            GameObject rubble = FindPrefab(kit.rubble, "Bricks");
+            BuildEnvironmentPrefab(name + "_Rubble", cluster.transform, new Vector3(0.8f, 0f, 1.3f),
+                Quaternion.Euler(0f, 15f, 0f), new Vector3(0.7f, 0.7f, 0.7f), rubble, false);
+        }
+
+        private static void BuildRuinWallCover(Transform parent, EnvironmentKit kit, string name, Vector3 position, float yRotation)
+        {
+            GameObject cluster = CreateEmpty(name, parent, position);
+            cluster.transform.localRotation = Quaternion.Euler(0f, yRotation, 0f);
+
+            string[] pieces = { "Wall_Broken", "Wall", "Wall_Overgrown" };
+            for (int i = 0; i < pieces.Length; i++)
+            {
+                GameObject prefab = FindPrefab(kit.ruinWalls, pieces[i]);
+                if (prefab == null) prefab = FindPrefab(kit.ruinWalls, "Wall");
+                BuildEnvironmentPrefab(name + "_Seg" + (i + 1), cluster.transform,
+                    new Vector3(0f, 0f, -2f + i * 2f), Quaternion.Euler(0f, 90f, 0f),
+                    new Vector3(1f, 0.75f, 1.1f), prefab, true);
+            }
+
+            GameObject rubble = FindPrefab(kit.rubble, "Bricks");
+            BuildEnvironmentPrefab(name + "_Rubble", cluster.transform, new Vector3(1.2f, 0f, 2.2f),
+                Quaternion.Euler(0f, 40f, 0f), new Vector3(1.1f, 0.9f, 1.1f), rubble, false);
+        }
+
+        private static void BuildMidCover(Transform parent, EnvironmentKit kit, string name, Vector3 position, float yRotation)
+        {
+            GameObject cluster = CreateEmpty(name, parent, position);
+            cluster.transform.localRotation = Quaternion.Euler(0f, yRotation, 0f);
+
+            GameObject wall = FindPrefab(kit.ruinWalls, "Wall_Broken");
+            if (wall == null) wall = FindPrefab(kit.ruinWalls, "Wall");
+            BuildEnvironmentPrefab(name + "_Wall", cluster.transform, Vector3.zero,
+                Quaternion.identity, new Vector3(1.2f, 1.0f, 1.0f), wall, true);
+
+            GameObject rock = FindPrefab(kit.rocks, "Rock_7");
+            BuildEnvironmentPrefab(name + "_Rock", cluster.transform, new Vector3(1.1f, 0f, -1.0f),
+                Quaternion.Euler(0f, 30f, 0f), new Vector3(1.35f, 1.0f, 1.3f), rock, true);
+
+            GameObject rubble = FindPrefab(kit.rubble, "Bricks");
+            BuildEnvironmentPrefab(name + "_Rubble", cluster.transform, new Vector3(-1.2f, 0f, 1.0f),
+                Quaternion.Euler(0f, 15f, 0f), new Vector3(0.8f, 0.7f, 0.8f), rubble, false);
         }
 
         private static void BuildPillars(Transform parent)
         {
-            BuildCylinder("Pillar_1", parent, new Vector3(-20f, 1.5f, 12f), new Vector3(1.6f, 1.5f, 1.6f), Quaternion.Euler(0f, 20f, 0f), _mossMat);
-            BuildCylinder("Pillar_2", parent, new Vector3(20f, 2f, -12f), new Vector3(1.8f, 2f, 1.8f), Quaternion.Euler(0f, 0f, 4f), _mossMat);
-            BuildCylinder("Pillar_3", parent, new Vector3(-14f, 1.1f, 20f), new Vector3(1.4f, 1.1f, 1.4f), Quaternion.Euler(6f, 0f, 8f), _stoneMat);
-            BuildCylinder("Pillar_4", parent, new Vector3(14f, 2.5f, -20f), new Vector3(1.8f, 2.5f, 1.8f), Quaternion.Euler(0f, 0f, -5f), _mossMat);
-            BuildCylinder("Pillar_5", parent, new Vector3(-24f, 0.8f, -18f), new Vector3(1.4f, 0.8f, 1.4f), Quaternion.Euler(10f, 0f, 0f), _stoneMat);
-            BuildCylinder("Pillar_6", parent, new Vector3(24f, 1.3f, 6f), new Vector3(1.5f, 1.3f, 1.5f), Quaternion.Euler(0f, 30f, 5f), _mossMat);
+            EnvironmentKit kit = LoadEnvironmentKit();
+            if (kit == null)
+            {
+                BuildCylinder("Pillar_1", parent, new Vector3(-20f, 1.5f, 12f), new Vector3(1.6f, 1.5f, 1.6f), Quaternion.Euler(0f, 20f, 0f), _mossMat);
+                BuildCylinder("Pillar_2", parent, new Vector3(20f, 2f, -12f), new Vector3(1.8f, 2f, 1.8f), Quaternion.Euler(0f, 0f, 4f), _mossMat);
+                BuildCylinder("Pillar_3", parent, new Vector3(-14f, 1.1f, 20f), new Vector3(1.4f, 1.1f, 1.4f), Quaternion.Euler(6f, 0f, 8f), _stoneMat);
+                BuildCylinder("Pillar_4", parent, new Vector3(14f, 2.5f, -20f), new Vector3(1.8f, 2.5f, 1.8f), Quaternion.Euler(0f, 0f, -5f), _mossMat);
+                BuildCylinder("Pillar_5", parent, new Vector3(-24f, 0.8f, -18f), new Vector3(1.4f, 0.8f, 1.4f), Quaternion.Euler(10f, 0f, 0f), _stoneMat);
+                BuildCylinder("Pillar_6", parent, new Vector3(24f, 1.3f, 6f), new Vector3(1.5f, 1.3f, 1.5f), Quaternion.Euler(0f, 30f, 5f), _mossMat);
+                BuildCylinder("Pillar_Fallen", parent, new Vector3(18f, 0.5f, 18f), new Vector3(1.2f, 2f, 1.2f), Quaternion.Euler(0f, 0f, 90f), _stoneMat);
+                return;
+            }
 
-            // Fallen/broken pillar.
-            BuildCylinder("Pillar_Fallen", parent, new Vector3(18f, 0.5f, 18f), new Vector3(1.2f, 2f, 1.2f), Quaternion.Euler(0f, 0f, 90f), _stoneMat);
+            GameObject round = FindPrefab(kit.pillars, "Column_Round");
+            GameObject square = FindPrefab(kit.pillars, "Column_Square");
+            if (round == null) round = square;
+            if (square == null) square = round;
+            if (round == null)
+            {
+                return;
+            }
+
+            Transform root = CreateEmpty("RuinPillars", parent).transform;
+            BuildEnvironmentPrefab("Pillar_1", root, new Vector3(-20f, 0f, 12f), Quaternion.Euler(0f, 20f, 0f), new Vector3(1.8f, 0.75f, 1.8f), round, true);
+            BuildEnvironmentPrefab("Pillar_2", root, new Vector3(20f, 0f, -12f), Quaternion.Euler(0f, 0f, 4f), new Vector3(1.8f, 1.0f, 1.8f), round, true);
+            BuildEnvironmentPrefab("Pillar_3", root, new Vector3(-14f, 0f, 20f), Quaternion.Euler(6f, 0f, 8f), new Vector3(1.5f, 0.55f, 1.5f), square, true);
+            BuildEnvironmentPrefab("Pillar_4", root, new Vector3(14f, 0f, -20f), Quaternion.Euler(0f, 0f, -5f), new Vector3(1.9f, 1.25f, 1.9f), round, true);
+            BuildEnvironmentPrefab("Pillar_5", root, new Vector3(-24f, 0f, -18f), Quaternion.Euler(10f, 0f, 0f), new Vector3(1.6f, 0.65f, 1.6f), square, true);
+            BuildEnvironmentPrefab("Pillar_6", root, new Vector3(24f, 0f, 6f), Quaternion.Euler(0f, 30f, 5f), new Vector3(1.6f, 0.65f, 1.6f), round, true);
+            BuildEnvironmentPrefab("Pillar_Fallen", root, new Vector3(18f, 0.59f, 18f), Quaternion.Euler(0f, 20f, 90f), new Vector3(1.8f, 1.0f, 1.8f), round, true);
+
+            GameObject shortColumn = FindPrefab(kit.pillars, "Column_Round_Short");
+            if (shortColumn != null)
+            {
+                BuildEnvironmentPrefab("Pillar_Stump_1", root, new Vector3(-9f, 0f, -12f), Quaternion.Euler(0f, 15f, 8f), new Vector3(1.4f, 1.0f, 1.4f), shortColumn, true);
+                BuildEnvironmentPrefab("Pillar_Stump_2", root, new Vector3(9f, 0f, 12f), Quaternion.Euler(0f, -12f, -6f), new Vector3(1.4f, 1.0f, 1.4f), shortColumn, true);
+            }
         }
 
         private static void BuildRocksAndTrees(Transform parent)
         {
-            BuildSphere("Rock_1", parent, new Vector3(-26f, 0.7f, 24f), new Vector3(2.4f, 1.4f, 1.9f), Quaternion.Euler(0f, 25f, 0f), _rockMat);
-            BuildSphere("Rock_2", parent, new Vector3(26f, 0.6f, 23f), new Vector3(2f, 1.2f, 2.2f), Quaternion.Euler(0f, -15f, 0f), _rockMat);
-            BuildSphere("Rock_3", parent, new Vector3(-24f, 0.6f, -26f), new Vector3(2.1f, 1.1f, 1.7f), Quaternion.Euler(0f, 40f, 0f), _rockMat);
-            BuildSphere("Rock_4", parent, new Vector3(24f, 0.5f, -24f), new Vector3(1.8f, 1f, 1.9f), Quaternion.Euler(0f, -30f, 0f), _rockMat);
-            BuildSphere("Rock_5", parent, new Vector3(0f, 0.4f, 22f), new Vector3(1.4f, 0.8f, 1.3f), Quaternion.identity, _rockMat);
-            BuildSphere("Rock_6", parent, new Vector3(-28f, 0.5f, 6f), new Vector3(1.6f, 0.9f, 1.5f), Quaternion.Euler(0f, 20f, 0f), _rockMat);
-            BuildSphere("Rock_7", parent, new Vector3(28f, 0.5f, -6f), new Vector3(1.7f, 0.9f, 1.6f), Quaternion.Euler(0f, -20f, 0f), _rockMat);
+            EnvironmentKit kit = LoadEnvironmentKit();
+            if (kit == null)
+            {
+                BuildSphere("Rock_1", parent, new Vector3(-26f, 0.7f, 24f), new Vector3(2.4f, 1.4f, 1.9f), Quaternion.Euler(0f, 25f, 0f), _rockMat);
+                BuildSphere("Rock_2", parent, new Vector3(26f, 0.6f, 23f), new Vector3(2f, 1.2f, 2.2f), Quaternion.Euler(0f, -15f, 0f), _rockMat);
+                BuildSphere("Rock_3", parent, new Vector3(-24f, 0.6f, -26f), new Vector3(2.1f, 1.1f, 1.7f), Quaternion.Euler(0f, 40f, 0f), _rockMat);
+                BuildSphere("Rock_4", parent, new Vector3(24f, 0.5f, -24f), new Vector3(1.8f, 1f, 1.9f), Quaternion.Euler(0f, -30f, 0f), _rockMat);
+                BuildSphere("Rock_5", parent, new Vector3(0f, 0.4f, 22f), new Vector3(1.4f, 0.8f, 1.3f), Quaternion.identity, _rockMat);
+                BuildSphere("Rock_6", parent, new Vector3(-28f, 0.5f, 6f), new Vector3(1.6f, 0.9f, 1.5f), Quaternion.Euler(0f, 20f, 0f), _rockMat);
+                BuildSphere("Rock_7", parent, new Vector3(28f, 0.5f, -6f), new Vector3(1.7f, 0.9f, 1.6f), Quaternion.Euler(0f, -20f, 0f), _rockMat);
+                BuildTree("Tree_1", parent, new Vector3(-24f, 0f, 10f), 1f);
+                BuildTree("Tree_2", parent, new Vector3(24f, 0f, 10f), 1.1f);
+                BuildTree("Tree_3", parent, new Vector3(-24f, 0f, -10f), 0.9f);
+                BuildTree("Tree_4", parent, new Vector3(24f, 0f, -10f), 1f);
+                BuildTree("Tree_5", parent, new Vector3(-18f, 0f, 26f), 0.85f);
+                BuildTree("Tree_6", parent, new Vector3(18f, 0f, 26f), 0.95f);
+                BuildRoot("Root_1", parent, new Vector3(-22f, 0f, 11f), 20f);
+                BuildRoot("Root_2", parent, new Vector3(22f, 0f, -11f), -35f);
+                return;
+            }
 
-            // Trees near the edges so the lanes stay clear.
-            BuildTree("Tree_1", parent, new Vector3(-24f, 0f, 10f), 1f);
-            BuildTree("Tree_2", parent, new Vector3(24f, 0f, 10f), 1.1f);
-            BuildTree("Tree_3", parent, new Vector3(-24f, 0f, -10f), 0.9f);
-            BuildTree("Tree_4", parent, new Vector3(24f, 0f, -10f), 1f);
-            BuildTree("Tree_5", parent, new Vector3(-18f, 0f, 26f), 0.85f);
-            BuildTree("Tree_6", parent, new Vector3(18f, 0f, 26f), 0.95f);
+            Transform root = CreateEmpty("Nature", parent).transform;
 
-            BuildRoot("Root_1", parent, new Vector3(-22f, 0f, 11f), 20f);
-            BuildRoot("Root_2", parent, new Vector3(22f, 0f, -11f), -35f);
+            GameObject rock7 = FindPrefab(kit.rocks, "Rock_7");
+            GameObject moss4 = FindPrefab(kit.rocks, "Rock_Moss_4");
+            GameObject rock6 = FindPrefab(kit.rocks, "Rock_6");
+            GameObject moss2 = FindPrefab(kit.rocks, "Rock_Moss_2");
+            GameObject rock1 = FindPrefab(kit.rocks, "Rock_1");
+            GameObject moss6 = FindPrefab(kit.rocks, "Rock_Moss_6");
+
+            BuildEnvironmentPrefab("Rock_1", root, new Vector3(-26f, 0f, 24f), Quaternion.Euler(0f, 25f, 0f), new Vector3(2.8f, 1.7f, 1.8f), rock7, true);
+            BuildEnvironmentPrefab("Rock_2", root, new Vector3(26f, 0f, 23f), Quaternion.Euler(0f, -15f, 0f), new Vector3(2.8f, 1.5f, 2.0f), moss4, true);
+            BuildEnvironmentPrefab("Rock_3", root, new Vector3(-24f, 0f, -26f), Quaternion.Euler(0f, 40f, 0f), new Vector3(2.4f, 1.4f, 1.6f), rock6, true);
+            BuildEnvironmentPrefab("Rock_4", root, new Vector3(24f, 0f, -24f), Quaternion.Euler(0f, -30f, 0f), new Vector3(2.2f, 1.3f, 1.7f), rock7, true);
+            BuildEnvironmentPrefab("Rock_5", root, new Vector3(0f, 0f, 22f), Quaternion.identity, new Vector3(2.3f, 1.2f, 2.0f), moss2, true);
+            BuildEnvironmentPrefab("Rock_6", root, new Vector3(-28f, 0f, 6f), Quaternion.Euler(0f, 20f, 0f), new Vector3(3.0f, 1.1f, 2.8f), rock1, true);
+            BuildEnvironmentPrefab("Rock_7", root, new Vector3(28f, 0f, -6f), Quaternion.Euler(0f, -20f, 0f), new Vector3(2.0f, 1.2f, 1.6f), moss6, true);
+
+            BuildEnvironmentPrefab("Rock_8", root, new Vector3(-30f, 0f, -4f), Quaternion.Euler(0f, 55f, 0f), new Vector3(1.6f, 1.0f, 1.5f), moss4, true);
+            BuildEnvironmentPrefab("Rock_9", root, new Vector3(30f, 0f, 4f), Quaternion.Euler(0f, -55f, 0f), new Vector3(1.6f, 1.0f, 1.5f), rock6, true);
+            BuildEnvironmentPrefab("Rock_10", root, new Vector3(-20f, 0f, 29f), Quaternion.Euler(0f, 10f, 0f), new Vector3(1.4f, 0.9f, 1.3f), moss2, true);
+            BuildEnvironmentPrefab("Rock_11", root, new Vector3(20f, 0f, -29f), Quaternion.Euler(0f, -10f, 0f), new Vector3(1.4f, 0.9f, 1.3f), rock1, true);
+
+            GameObject birch5 = FindPrefab(kit.trees, "BirchTree_5");
+            GameObject birch3 = FindPrefab(kit.trees, "BirchTree_3");
+            GameObject pine2 = FindPrefab(kit.trees, "PineTree_2");
+            GameObject dead5 = FindPrefab(kit.trees, "BirchTree_Dead_5");
+
+            BuildEnvironmentPrefab("Tree_1", root, new Vector3(-24f, 0f, 10f), Quaternion.Euler(0f, 15f, 0f), new Vector3(1.35f, 1.35f, 1.35f), birch5, true);
+            BuildEnvironmentPrefab("Tree_2", root, new Vector3(24f, 0f, 10f), Quaternion.Euler(0f, -25f, 0f), new Vector3(1.55f, 1.55f, 1.55f), birch3, true);
+            BuildEnvironmentPrefab("Tree_3", root, new Vector3(-24f, 0f, -10f), Quaternion.Euler(0f, 40f, 0f), new Vector3(1.8f, 1.8f, 1.8f), pine2, true);
+            BuildEnvironmentPrefab("Tree_4", root, new Vector3(24f, 0f, -10f), Quaternion.Euler(0f, -10f, 0f), new Vector3(1.45f, 1.45f, 1.45f), birch5, true);
+            BuildEnvironmentPrefab("Tree_5", root, new Vector3(-18f, 0f, 26f), Quaternion.Euler(0f, 20f, 0f), new Vector3(1.5f, 1.5f, 1.5f), dead5, true);
+            BuildEnvironmentPrefab("Tree_6", root, new Vector3(18f, 0f, 26f), Quaternion.Euler(0f, -30f, 0f), new Vector3(1.3f, 1.3f, 1.3f), birch3, true);
+            BuildEnvironmentPrefab("Tree_Dead_1", root, new Vector3(-30f, 0f, 26f), Quaternion.Euler(0f, 65f, 0f), new Vector3(1.6f, 1.6f, 1.6f), dead5, true);
+            BuildEnvironmentPrefab("Tree_Dead_2", root, new Vector3(30f, 0f, -26f), Quaternion.Euler(0f, -65f, 0f), new Vector3(1.6f, 1.6f, 1.6f), dead5, true);
+
+            AddUnderbrush(root, kit);
         }
 
         private static void BuildTree(string name, Transform parent, Vector3 position, float scale)
@@ -322,11 +532,378 @@ namespace AdaptiveArena.EditorTools
             RemoveCollider(root);
         }
 
+        private static void BuildRuinWallFacades(Transform parent)
+        {
+            EnvironmentKit kit = LoadEnvironmentKit();
+            if (kit == null)
+            {
+                return;
+            }
+
+            Transform root = CreateEmpty("RuinWallFacades", parent).transform;
+            string[] pieces = { "Wall", "Wall_Overgrown", "Wall", "Window_Bars", "Wall_Overgrown", "Wall" };
+
+            for (int i = 0; i < 16; i++)
+            {
+                float x = -30f + i * 4f;
+                BuildWallFacade(kit, root, "Facade_South_" + (i + 1),
+                    new Vector3(x, 0f, -31.86f), Quaternion.identity,
+                    pieces[i % pieces.Length], i);
+            }
+
+            for (int i = 0; i < 7; i++)
+            {
+                float x = -30f + i * 4f;
+                BuildWallFacade(kit, root, "Facade_North_L_" + (i + 1),
+                    new Vector3(x, 0f, 31.86f), Quaternion.Euler(0f, 180f, 0f),
+                    pieces[(i + 2) % pieces.Length], i);
+
+                float xr = 6f + i * 4f;
+                BuildWallFacade(kit, root, "Facade_North_R_" + (i + 1),
+                    new Vector3(xr, 0f, 31.86f), Quaternion.Euler(0f, 180f, 0f),
+                    pieces[(i + 4) % pieces.Length], i + 1);
+            }
+
+            for (int i = 0; i < 7; i++)
+            {
+                float z = -30f + i * 4f;
+                BuildWallFacade(kit, root, "Facade_West_S_" + (i + 1),
+                    new Vector3(-31.86f, 0f, z), Quaternion.Euler(0f, 90f, 0f),
+                    pieces[(i + 1) % pieces.Length], i);
+
+                float zn = 6f + i * 4f;
+                BuildWallFacade(kit, root, "Facade_West_N_" + (i + 1),
+                    new Vector3(-31.86f, 0f, zn), Quaternion.Euler(0f, 90f, 0f),
+                    pieces[(i + 3) % pieces.Length], i + 1);
+
+                BuildWallFacade(kit, root, "Facade_East_S_" + (i + 1),
+                    new Vector3(31.86f, 0f, z), Quaternion.Euler(0f, -90f, 0f),
+                    pieces[(i + 5) % pieces.Length], i);
+
+                BuildWallFacade(kit, root, "Facade_East_N_" + (i + 1),
+                    new Vector3(31.86f, 0f, zn), Quaternion.Euler(0f, -90f, 0f),
+                    pieces[(i + 2) % pieces.Length], i + 1);
+            }
+        }
+
+        private static void BuildWallFacade(EnvironmentKit kit, Transform parent, string name,
+            Vector3 position, Quaternion rotation, string pieceName, int index)
+        {
+            GameObject prefab = FindPrefab(kit.ruinWalls, pieceName);
+            if (prefab == null)
+            {
+                prefab = FindPrefab(kit.ruinWalls, "Wall");
+            }
+            if (prefab == null)
+            {
+                return;
+            }
+
+            float heightScale = (index % 5 == 0) ? 2.08f : 2.0f;
+            BuildEnvironmentPrefab(name, parent, position, rotation,
+                new Vector3(2f, heightScale, 1f), prefab, false);
+        }
+
+        private static void BuildCornerTowers(Transform parent)
+        {
+            EnvironmentKit kit = LoadEnvironmentKit();
+            if (kit == null)
+            {
+                return;
+            }
+
+            Transform root = CreateEmpty("CornerTowers", parent).transform;
+            Vector3[] positions =
+            {
+                new Vector3(-31.4f, 0f, -31.4f),
+                new Vector3(31.4f, 0f, -31.4f),
+                new Vector3(-31.4f, 0f, 31.4f),
+                new Vector3(31.4f, 0f, 31.4f)
+            };
+
+            for (int i = 0; i < positions.Length; i++)
+            {
+                BuildStoneTower(kit, root, "CornerTower_" + (i + 1), positions[i],
+                    Quaternion.Euler(0f, i * 90f, 0f), 3.0f);
+            }
+        }
+
+        private static void BuildStoneTower(EnvironmentKit kit, Transform parent, string name,
+            Vector3 position, Quaternion rotation, float scale)
+        {
+            string[] parts =
+            {
+                "tower-square-base",
+                "tower-square-base-border",
+                "tower-square-mid-windows",
+                "tower-square-top"
+            };
+
+            float y = position.y;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                GameObject prefab = FindPrefab(kit.brokenTowers, parts[i]);
+                if (prefab == null)
+                {
+                    continue;
+                }
+
+                GameObject piece = BuildEnvironmentPrefab(name + "_" + parts[i], parent,
+                    new Vector3(position.x, y, position.z), rotation,
+                    new Vector3(scale, scale, scale), prefab, true);
+                if (piece == null)
+                {
+                    continue;
+                }
+
+                ApplyMaterial(piece, _ruinTowerMat);
+                y += GetRendererBounds(piece).size.y;
+            }
+        }
+
+        private static Bounds GetRendererBounds(GameObject go)
+        {
+            Renderer[] renderers = go.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0)
+            {
+                return new Bounds(go.transform.position, Vector3.zero);
+            }
+
+            Bounds bounds = renderers[0].bounds;
+            for (int i = 1; i < renderers.Length; i++)
+            {
+                bounds.Encapsulate(renderers[i].bounds);
+            }
+            return bounds;
+        }
+
+        private static void ApplyMaterial(GameObject go, Material material)
+        {
+            if (material == null)
+            {
+                return;
+            }
+
+            Renderer[] renderers = go.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Material[] materials = renderers[i].sharedMaterials;
+                for (int j = 0; j < materials.Length; j++)
+                {
+                    materials[j] = material;
+                }
+                renderers[i].sharedMaterials = materials;
+            }
+        }
+
+        private static void AddUnderbrush(Transform parent, EnvironmentKit kit)
+        {
+            GameObject bush = FindPrefab(kit.bushes, "Bush_1");
+            if (bush == null) bush = FindPrefab(kit.bushes, "Bush_2");
+            GameObject plant = FindPrefab(kit.bushes, "Plant_1");
+            GameObject grass = FindPrefab(kit.grass, "Grass");
+
+            Vector3[] bushPositions =
+            {
+                new Vector3(-27f, 0f, 9f),
+                new Vector3(27f, 0f, 9f),
+                new Vector3(-27f, 0f, -9f),
+                new Vector3(27f, 0f, -9f),
+                new Vector3(-21f, 0f, 24f),
+                new Vector3(21f, 0f, 24f),
+                new Vector3(-30f, 0f, 15f),
+                new Vector3(30f, 0f, -15f),
+                new Vector3(-15f, 0f, -28f),
+                new Vector3(15f, 0f, -28f)
+            };
+
+            for (int i = 0; i < bushPositions.Length; i++)
+            {
+                float scale = 1.2f + (i % 3) * 0.25f;
+                BuildEnvironmentPrefab("Bush_" + (i + 1), parent, bushPositions[i],
+                    Quaternion.Euler(0f, i * 37f, 0f), new Vector3(scale, scale, scale), bush, false);
+            }
+
+            Vector3[] plantPositions =
+            {
+                new Vector3(-12f, 0f, 10f),
+                new Vector3(12f, 0f, 10f),
+                new Vector3(-12f, 0f, -10f),
+                new Vector3(12f, 0f, -10f),
+                new Vector3(-25f, 0f, 20f),
+                new Vector3(25f, 0f, -20f)
+            };
+
+            for (int i = 0; i < plantPositions.Length; i++)
+            {
+                BuildEnvironmentPrefab("Plant_" + (i + 1), parent, plantPositions[i],
+                    Quaternion.Euler(0f, i * 53f, 0f), new Vector3(1.1f, 1.1f, 1.1f), plant, false);
+            }
+
+            Vector3[] grassPositions =
+            {
+                new Vector3(-29f, 0f, 2f),
+                new Vector3(29f, 0f, 2f),
+                new Vector3(-29f, 0f, -6f),
+                new Vector3(29f, 0f, -6f),
+                new Vector3(-18f, 0f, 17f),
+                new Vector3(18f, 0f, -17f),
+                new Vector3(-28f, 0f, 28f),
+                new Vector3(28f, 0f, -28f),
+                new Vector3(-8f, 0f, 27f),
+                new Vector3(8f, 0f, 27f)
+            };
+
+            for (int i = 0; i < grassPositions.Length; i++)
+            {
+                float scale = 1.3f + (i % 4) * 0.2f;
+                BuildEnvironmentPrefab("Grass_" + (i + 1), parent, grassPositions[i],
+                    Quaternion.Euler(0f, i * 29f, 0f), new Vector3(scale, scale, scale), grass, false);
+            }
+        }
+
+        private static void BuildEnvironmentDetails(Transform parent)
+        {
+            EnvironmentKit kit = LoadEnvironmentKit();
+            if (kit == null)
+            {
+                return;
+            }
+
+            Transform root = CreateEmpty("RuinDetails", parent).transform;
+
+            GameObject gravestone = FindPrefab(kit.rubble, "gravestone-cross");
+            if (gravestone == null) gravestone = FindPrefab(kit.rubble, "gravestone-round");
+            if (gravestone != null)
+            {
+                BuildEnvironmentPrefab("Grave_1", root, new Vector3(-28f, 0f, -29.5f), Quaternion.Euler(0f, 8f, 0f), Vector3.one, gravestone, false);
+                BuildEnvironmentPrefab("Grave_2", root, new Vector3(-25f, 0f, -29.5f), Quaternion.Euler(0f, 22f, 0f), new Vector3(1.2f, 1.2f, 1.2f), gravestone, false);
+                BuildEnvironmentPrefab("Grave_3", root, new Vector3(25f, 0f, -29.5f), Quaternion.Euler(0f, -18f, 0f), new Vector3(1.1f, 1.1f, 1.1f), gravestone, false);
+                BuildEnvironmentPrefab("Grave_4", root, new Vector3(28f, 0f, -29.5f), Quaternion.Euler(0f, -6f, 0f), new Vector3(1.35f, 1.35f, 1.35f), gravestone, false);
+            }
+
+            GameObject urn = FindPrefab(kit.rubble, "urn-round");
+            BuildEnvironmentPrefab("Urn_1", root, new Vector3(-27f, 0f, -28.6f), Quaternion.identity, new Vector3(1.2f, 1.2f, 1.2f), urn, false);
+            BuildEnvironmentPrefab("Urn_2", root, new Vector3(27f, 0f, -28.6f), Quaternion.identity, new Vector3(1.2f, 1.2f, 1.2f), urn, false);
+
+            GameObject bricks = FindPrefab(kit.rubble, "Bricks");
+            if (bricks != null)
+            {
+                Vector3[] brickPositions =
+                {
+                    new Vector3(-30.5f, 0f, -20f),
+                    new Vector3(30.5f, 0f, 18f),
+                    new Vector3(-30.5f, 0f, 20f),
+                    new Vector3(30.5f, 0f, -18f),
+                    new Vector3(-10f, 0f, 29.5f),
+                    new Vector3(10f, 0f, 29.5f)
+                };
+
+                for (int i = 0; i < brickPositions.Length; i++)
+                {
+                    BuildEnvironmentPrefab("Bricks_" + (i + 1), root, brickPositions[i],
+                        Quaternion.Euler(0f, i * 41f, 0f), new Vector3(0.9f, 0.8f, 0.9f), bricks, false);
+                }
+            }
+
+            GameObject barrel = FindPrefab(kit.props, "Barrel");
+            if (barrel != null)
+            {
+                BuildEnvironmentPrefab("Barrel_1", root, new Vector3(-29.4f, 0f, 5.6f), Quaternion.identity, new Vector3(1.1f, 1.1f, 1.1f), barrel, false);
+                BuildEnvironmentPrefab("Barrel_2", root, new Vector3(29.4f, 0f, -5.6f), Quaternion.identity, new Vector3(1.1f, 1.1f, 1.1f), barrel, false);
+                BuildEnvironmentPrefab("Barrel_3", root, new Vector3(-28f, 0f, 27f), Quaternion.Euler(0f, 30f, 0f), new Vector3(1.2f, 1.2f, 1.2f), barrel, false);
+                BuildEnvironmentPrefab("Barrel_4", root, new Vector3(28f, 0f, -27f), Quaternion.Euler(0f, -30f, 0f), new Vector3(1.2f, 1.2f, 1.2f), barrel, false);
+            }
+
+            GameObject crate = FindPrefab(kit.props, "Crate");
+            if (crate != null)
+            {
+                BuildEnvironmentPrefab("Crate_1", root, new Vector3(-29.1f, 0f, 6.8f), Quaternion.Euler(0f, 15f, 0f), new Vector3(1.1f, 1.1f, 1.1f), crate, false);
+                BuildEnvironmentPrefab("Crate_2", root, new Vector3(29.1f, 0f, -6.8f), Quaternion.Euler(0f, -15f, 0f), new Vector3(1.1f, 1.1f, 1.1f), crate, false);
+            }
+
+            GameObject pot = FindPrefab(kit.rubble, "Pot1_Broken");
+            if (pot != null)
+            {
+                BuildEnvironmentPrefab("Pot_1", root, new Vector3(-6f, 0f, 12f), Quaternion.Euler(0f, 20f, 0f), Vector3.one, pot, false);
+                BuildEnvironmentPrefab("Pot_2", root, new Vector3(6f, 0f, -12f), Quaternion.Euler(0f, -20f, 0f), Vector3.one, pot, false);
+            }
+        }
+
+        private static EnvironmentKit LoadEnvironmentKit()
+        {
+            if (!_environmentKitLoaded)
+            {
+                _environmentKit = AssetDatabase.LoadAssetAtPath<EnvironmentKit>(EnvironmentKitPath);
+                _environmentKitLoaded = true;
+                if (_environmentKit == null)
+                {
+                    Debug.LogWarning("[ArenaBuilder] EnvironmentKit missing at " + EnvironmentKitPath + "; using primitive fallback.");
+                }
+            }
+            return _environmentKit;
+        }
+
+        private static GameObject FindPrefab(List<GameObject> prefabs, string name)
+        {
+            if (prefabs == null)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < prefabs.Count; i++)
+            {
+                if (prefabs[i] != null && prefabs[i].name == name)
+                {
+                    return prefabs[i];
+                }
+            }
+            return null;
+        }
+
+        private static GameObject BuildEnvironmentPrefab(string name, Transform parent, Vector3 position,
+            Quaternion rotation, Vector3 scale, GameObject prefab, bool keepColliders)
+        {
+            if (prefab == null)
+            {
+                return null;
+            }
+
+            GameObject instance = Object.Instantiate(prefab);
+            instance.name = name;
+            instance.transform.SetParent(parent, false);
+            instance.transform.localPosition = position;
+            instance.transform.localRotation = rotation;
+            instance.transform.localScale = scale;
+
+            foreach (Transform child in instance.GetComponentsInChildren<Transform>(true))
+            {
+                child.gameObject.layer = _layerEnvironment;
+                GameObjectUtility.SetStaticEditorFlags(child.gameObject,
+                    StaticEditorFlags.BatchingStatic | StaticEditorFlags.OccluderStatic | StaticEditorFlags.OccludeeStatic);
+            }
+
+            if (!keepColliders)
+            {
+                RemoveColliders(instance);
+            }
+            return instance;
+        }
+
+        private static void RemoveColliders(GameObject go)
+        {
+            Collider[] colliders = go.GetComponentsInChildren<Collider>(true);
+            for (int i = 0; i < colliders.Length; i++)
+            {
+                Object.DestroyImmediate(colliders[i]);
+            }
+        }
+
         private static void BuildGateLights()
         {
-            CreatePointLight("GateLight_North", new Vector3(0f, 4f, 30f), new Color(1f, 0.55f, 0.2f), 10f, 2.2f);
-            CreatePointLight("GateLight_Left", new Vector3(-31.5f, 3.5f, 0f), new Color(0.35f, 0.8f, 1f), 8f, 1.6f);
-            CreatePointLight("GateLight_Right", new Vector3(31.5f, 3.5f, 0f), new Color(0.35f, 0.8f, 1f), 8f, 1.6f);
+            CreatePointLight("GateLight_North", new Vector3(0f, 4f, 30f), new Color(1f, 0.55f, 0.2f), 12f, 3f);
+            CreatePointLight("GateLight_Left", new Vector3(-31.5f, 3.5f, 0f), new Color(0.35f, 0.8f, 1f), 10f, 2.2f);
+            CreatePointLight("GateLight_Right", new Vector3(31.5f, 3.5f, 0f), new Color(0.35f, 0.8f, 1f), 10f, 2.2f);
         }
 
         private static Transform[] BuildPatrolPoints(Transform parent)
@@ -394,7 +971,7 @@ namespace AdaptiveArena.EditorTools
 
             Camera camera = camGo.AddComponent<Camera>();
             camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = new Color(0.03f, 0.04f, 0.06f, 1f);
+            camera.backgroundColor = new Color(0.07f, 0.10f, 0.16f, 1f);
             camera.nearClipPlane = 0.1f;
             camera.farClipPlane = 250f;
             camera.fieldOfView = 60f;
@@ -691,27 +1268,62 @@ namespace AdaptiveArena.EditorTools
         private static void ConfigureLighting()
         {
             GameObject lightGo = CreateEmpty("Moonlight", null, new Vector3(0f, 12f, 0f));
-            lightGo.transform.rotation = Quaternion.Euler(55f, -35f, 0f);
+            lightGo.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
 
             Light light = lightGo.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.color = new Color(0.55f, 0.65f, 0.9f);
-            light.intensity = 0.85f;
+            light.color = new Color(0.68f, 0.78f, 0.95f);
+            light.intensity = 1.25f;
             light.shadows = LightShadows.Soft;
             light.shadowStrength = 0.7f;
 
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.18f, 0.22f, 0.30f);
-            RenderSettings.ambientEquatorColor = new Color(0.10f, 0.12f, 0.14f);
-            RenderSettings.ambientGroundColor = new Color(0.04f, 0.04f, 0.035f);
-            RenderSettings.ambientIntensity = 1f;
+            RenderSettings.ambientSkyColor = new Color(0.30f, 0.38f, 0.52f);
+            RenderSettings.ambientEquatorColor = new Color(0.20f, 0.24f, 0.30f);
+            RenderSettings.ambientGroundColor = new Color(0.10f, 0.10f, 0.09f);
+            RenderSettings.ambientIntensity = 1.15f;
 
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogDensity = 0.010f;
-            RenderSettings.fogColor = new Color(0.07f, 0.09f, 0.12f);
+            RenderSettings.fogDensity = 0.005f;
+            RenderSettings.fogColor = new Color(0.10f, 0.13f, 0.18f);
 
-            RenderSettings.skybox = null;
+            RenderSettings.sun = light;
+            RenderSettings.skybox = EnsureSkyboxMaterial();
+        }
+
+        private static Material EnsureSkyboxMaterial()
+        {
+            const string skyboxPath = MaterialFolder + "/M_Sky_Twilight.mat";
+            Material skybox = AssetDatabase.LoadAssetAtPath<Material>(skyboxPath);
+
+            Shader shader = Shader.Find("Skybox/Procedural");
+            if (shader == null)
+            {
+                Debug.LogWarning("[ArenaBuilder] Procedural skybox shader missing; using solid camera background.");
+                return null;
+            }
+
+            if (skybox == null)
+            {
+                skybox = new Material(shader);
+                AssetDatabase.CreateAsset(skybox, skyboxPath);
+            }
+
+            skybox.shader = shader;
+            skybox.SetFloat("_AtmosphereThickness", 1.1f);
+            skybox.SetColor("_SkyTint", new Color(0.35f, 0.45f, 0.65f));
+            skybox.SetColor("_GroundColor", new Color(0.08f, 0.09f, 0.12f));
+            skybox.SetFloat("_Exposure", 1.15f);
+            skybox.SetFloat("_SunDisk", 0f);
+            skybox.SetFloat("_SunSize", 0.02f);
+            skybox.SetFloat("_SunSizeConvergence", 8f);
+            skybox.DisableKeyword("_SUNDISK_SIMPLE");
+            skybox.DisableKeyword("_SUNDISK_HIGH_QUALITY");
+            skybox.EnableKeyword("_SUNDISK_NONE");
+
+            EditorUtility.SetDirty(skybox);
+            return skybox;
         }
 
         private static void CreatePointLight(string name, Vector3 position, Color color, float range, float intensity)
@@ -747,20 +1359,28 @@ namespace AdaptiveArena.EditorTools
 
         private static void EnsureMaterials()
         {
-            _groundMat = MakeMaterial("M_Arena_Ground", new Color(0.20f, 0.24f, 0.16f), 0.08f, 0f);
-            _stoneMat = MakeMaterial("M_Arena_Stone", new Color(0.42f, 0.42f, 0.40f), 0.12f, 0f);
-            _mossMat = MakeMaterial("M_Arena_MossStone", new Color(0.30f, 0.36f, 0.24f), 0.10f, 0f);
-            _wallMat = MakeMaterial("M_Arena_Wall", new Color(0.22f, 0.22f, 0.24f), 0.10f, 0f);
-            _gateMat = MakeMaterial("M_Arena_Gate", new Color(0.35f, 0.33f, 0.40f), 0.15f, 0f);
-            _glowWarm = MakeMaterial("M_Arena_GlowWarm", new Color(1f, 0.55f, 0.2f), 0.3f, 0f, new Color(1f, 0.45f, 0.1f));
-            _glowCool = MakeMaterial("M_Arena_GlowCool", new Color(0.3f, 0.8f, 1f), 0.3f, 0f, new Color(0.1f, 0.6f, 1f));
-            _playerMat = MakeMaterial("M_Player", new Color(0.25f, 0.45f, 0.85f), 0.3f, 0.1f);
-            _enemyMat = MakeMaterial("M_Enemy", new Color(0.75f, 0.2f, 0.2f), 0.2f, 0f);
-            _swordMat = MakeMaterial("M_Sword", new Color(0.80f, 0.82f, 0.86f), 0.75f, 0.85f);
-            _gunMat = MakeMaterial("M_Gun", new Color(0.15f, 0.15f, 0.17f), 0.5f, 0.6f);
-            _barkMat = MakeMaterial("M_TreeBark", new Color(0.25f, 0.18f, 0.12f), 0.05f, 0f);
-            _leafMat = MakeMaterial("M_TreeLeaves", new Color(0.16f, 0.32f, 0.18f), 0.05f, 0f);
-            _rockMat = MakeMaterial("M_Rock", new Color(0.30f, 0.30f, 0.30f), 0.08f, 0f);
+            _groundMat = MakeMaterial("M_Arena_Ground", new Color(0.28f, 0.33f, 0.22f), 0.08f, 0f);
+            _stoneMat = MakeMaterial("M_Arena_Stone", new Color(0.52f, 0.52f, 0.50f), 0.12f, 0f);
+            _mossMat = MakeMaterial("M_Arena_MossStone", new Color(0.38f, 0.46f, 0.30f), 0.10f, 0f);
+            _wallMat = MakeMaterial("M_Arena_Wall", new Color(0.30f, 0.30f, 0.33f), 0.10f, 0f);
+            _gateMat = MakeMaterial("M_Arena_Gate", new Color(0.28f, 0.28f, 0.31f), 0.12f, 0f);
+            _glowWarm = MakeMaterial("M_Arena_GlowWarm", new Color(1f, 0.58f, 0.22f), 0.3f, 0f, new Color(1f, 0.50f, 0.12f));
+            _glowCool = MakeMaterial("M_Arena_GlowCool", new Color(0.32f, 0.82f, 1f), 0.3f, 0f, new Color(0.12f, 0.65f, 1f));
+            _playerMat = MakeMaterial("M_Player", new Color(0.28f, 0.48f, 0.88f), 0.3f, 0.1f);
+            _enemyMat = MakeMaterial("M_Enemy", new Color(0.78f, 0.24f, 0.22f), 0.2f, 0f);
+            _swordMat = MakeMaterial("M_Sword", new Color(0.82f, 0.84f, 0.88f), 0.75f, 0.85f);
+            _gunMat = MakeMaterial("M_Gun", new Color(0.18f, 0.18f, 0.20f), 0.5f, 0.6f);
+            _barkMat = MakeMaterial("M_TreeBark", new Color(0.30f, 0.22f, 0.15f), 0.05f, 0f);
+            _leafMat = MakeMaterial("M_TreeLeaves", new Color(0.22f, 0.40f, 0.24f), 0.05f, 0f);
+            _rockMat = MakeMaterial("M_Rock", new Color(0.40f, 0.40f, 0.40f), 0.08f, 0f);
+            _ruinTowerMat = MakeMaterial("M_RuinTower", new Color(0.34f, 0.35f, 0.38f), 0.12f, 0f);
+            Texture towerTexture = AssetDatabase.LoadAssetAtPath<Texture>(
+                "Assets/ThirdParty/Kenney/CastleKit/Models/FBX format/Textures/colormap.png");
+            if (towerTexture != null)
+            {
+                _ruinTowerMat.mainTexture = towerTexture;
+                EditorUtility.SetDirty(_ruinTowerMat);
+            }
         }
 
         private static Material MakeMaterial(string fileName, Color color, float smoothness, float metallic, Color? emission = null)
