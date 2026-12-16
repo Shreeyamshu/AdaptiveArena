@@ -143,6 +143,32 @@ namespace AdaptiveArena.Player
             target = newTarget;
         }
 
+        /// <summary>
+        /// Restores the default orbit angle and snaps the camera to the target.
+        /// Used when a run restarts so the player starts from a predictable view.
+        /// </summary>
+        public void ResetView()
+        {
+            if (target == null) return;
+
+            _yaw = target.eulerAngles.y;
+            _pitch = 15f;
+            _smoothVelocity = Vector3.zero;
+
+            Quaternion rotation = Quaternion.Euler(_pitch, _yaw, 0f);
+            Vector3 pivot = target.position + targetOffset;
+            Vector3 desired = pivot - rotation * Vector3.forward * distance;
+
+            transform.position = desired;
+            transform.rotation = rotation;
+        }
+
+        /// <summary>Locks or releases the cursor for gameplay or UI interaction.</summary>
+        public void SetCursorLocked(bool locked)
+        {
+            LockCursor(locked);
+        }
+
         public bool IsFirstPerson => _firstPerson;
 
         /// <summary>Toggles between the third-person orbit camera and an

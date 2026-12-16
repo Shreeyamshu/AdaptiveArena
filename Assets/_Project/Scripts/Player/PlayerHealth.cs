@@ -28,6 +28,7 @@ namespace AdaptiveArena.Player
 
         public event Action<float, float> OnHealthChanged;
         public event Action OnDied;
+        public event Action OnRevived;
 
         private void Awake()
         {
@@ -88,6 +89,7 @@ namespace AdaptiveArena.Player
             if (motor != null) motor.SetInputEnabled(true);
             if (weaponSwitcher != null) weaponSwitcher.SetInputEnabled(true);
             NotifyHealthChanged();
+            OnRevived?.Invoke();
         }
     }
 }

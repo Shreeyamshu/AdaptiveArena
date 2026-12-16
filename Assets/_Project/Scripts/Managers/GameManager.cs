@@ -4,22 +4,32 @@ using AdaptiveArena.Data;
 namespace AdaptiveArena.Managers
 {
     /// <summary>
-    /// Minimal Phase 1 game manager. Its only job right now is to provide a
-    /// convenient way to reset the telemetry statistics (R key) so the
-    /// recording behaviour can be tested. Round/boss/wave logic is intentionally
-    /// NOT implemented in this phase.
+    /// Minimal game/session manager. It keeps the Phase 1 telemetry reset
+    /// shortcut and forwards contextual restart requests to
+    /// <see cref="WaveManager"/>. Run and wave state lives exclusively in
+    /// WaveManager; this component does not duplicate it.
     /// </summary>
     public class GameManager : MonoBehaviour
     {
         [Header("References")]
         [SerializeField] private PlayerTelemetry telemetry;
+        [SerializeField] private WaveManager waveManager;
 
         [Header("Debug")]
         [SerializeField] private bool resetStatsWithKey = true;
         [SerializeField] private KeyCode resetStatsKey = KeyCode.R;
+        [SerializeField] private KeyCode restartRunKey = KeyCode.R;
 
         private void Update()
         {
+            // Contextual R: restart on death / run complete, otherwise reset
+            // the Phase 1 telemetry readout.
+            if (waveManager != null && waveManager.CanRestart && Input.GetKeyDown(restartRunKey))
+            {
+                waveManager.RestartRun();
+                return;
+            }
+
             if (resetStatsWithKey && telemetry != null && Input.GetKeyDown(resetStatsKey))
             {
                 telemetry.ResetStats();
@@ -27,7 +37,7 @@ namespace AdaptiveArena.Managers
             }
         }
 
-        /// <summary>Resets round statistics. Hook for a future round manager.</summary>
+        /// <summary>Resets round statistics.</summary>
         public void ResetRoundStats()
         {
             if (telemetry != null) telemetry.ResetStats();

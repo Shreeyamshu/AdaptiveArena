@@ -1,5 +1,6 @@
 using UnityEngine;
 using AdaptiveArena.Data;
+using System;
 
 namespace AdaptiveArena.Combat
 {
@@ -26,6 +27,9 @@ namespace AdaptiveArena.Combat
         public float Cooldown => cooldown;
         public bool IsReady => Time.time >= nextUseTime;
 
+        /// <summary>Raised after a successful attack (used by animation adapters).</summary>
+        public event Action<WeaponBase> AttackPerformed;
+
         /// <summary>Called when this weapon becomes the active weapon.</summary>
         public virtual void OnEquipped()
         {
@@ -48,6 +52,7 @@ namespace AdaptiveArena.Combat
 
             nextUseTime = Time.time + cooldown;
             PerformAttack(telemetry);
+            AttackPerformed?.Invoke(this);
             return true;
         }
 

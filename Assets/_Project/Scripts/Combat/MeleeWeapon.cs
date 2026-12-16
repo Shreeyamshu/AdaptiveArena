@@ -21,6 +21,7 @@ namespace AdaptiveArena.Combat
         [Header("Swing Feedback")]
         [SerializeField] private float swingDuration = 0.12f;
         [SerializeField] private float swingAngle = 120f;
+        [SerializeField] private bool proceduralSwing = true;
 
         private bool _swinging;
 
@@ -53,7 +54,7 @@ namespace AdaptiveArena.Combat
                 telemetry?.RecordMeleeHit(distance);
             }
 
-            if (swordModel != null && !_swinging)
+            if (proceduralSwing && swordModel != null && !_swinging)
             {
                 StartCoroutine(SwingFeedback());
             }

@@ -1,3 +1,4 @@
+using System;
 using AdaptiveArena.Enemies;
 
 namespace AdaptiveArena.AI
@@ -12,6 +13,9 @@ namespace AdaptiveArena.AI
         public IEnemyState CurrentState { get; private set; }
         public string CurrentStateName => CurrentState != null ? CurrentState.Name : "None";
 
+        /// <summary>Raised after a state change; used by animation adapters.</summary>
+        public event Action<string> StateChanged;
+
         public EnemyStateMachine(BasicEnemy enemy)
         {
             Enemy = enemy;
@@ -24,6 +28,7 @@ namespace AdaptiveArena.AI
             CurrentState?.Exit();
             CurrentState = next;
             CurrentState.Enter();
+            StateChanged?.Invoke(CurrentState.Name);
         }
 
         public void Tick()

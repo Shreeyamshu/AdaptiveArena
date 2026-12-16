@@ -1,4 +1,4 @@
-# Adaptive Arena — Phase 1 Viva Notes / Implementation Report
+# Adaptive Arena — Phase 2 Viva Notes / Implementation Report
 
 > Companion to `README.md`. Use this for a viva/demo: it explains **what was built,
 > how it was built, where the assets came from, how the scripts are organised, and
@@ -8,13 +8,16 @@
 
 ## 1. One-paragraph summary
 
-Phase 1 of *Adaptive Arena* is a playable Unity foundation for a wave-based survival
-game. It contains a ruined 64 × 64 arena, a third-person player (with an optional
-first-person `V` toggle) carrying a gun and a sword, a telemetry component that records
-combat behaviour, one basic melee enemy driven by a finite-state machine
-(Patrol → Chase → Attack → ReturnToPatrol), a prototype spawner that puts one enemy at each
-recessed side alcove, and a HUD. The phase deliberately stops short of
-waves, a boss and adaptive AI — it provides the verified base those later phases need.
+Phase 2 of *Adaptive Arena* turns the Phase 1 foundation into a complete wave-survival
+loop. The player controls an imported Quaternius **Warrior** (Idle/Walk/Run, gun and sword
+attacks, Death) carrying the existing gun and sword, and fights imported Quaternius **Orcs**
+(Idle/Walk/Run/Attack/Death) across a configurable **3-5 wave** run. `WaveManager` owns the
+run state and intermissions, `EnemySpawner` spawns from the two recessed side alcoves with an
+interval and max-active cap, and deaths are tracked through `EnemyHealth.OnDied`. Clearing
+the final wave shows a RunComplete summary; player death stops the run and offers a restart
+that resets health, position, telemetry and counters without reloading the scene. Phase 1.5's
+environment art, HUD styling, weapons, telemetry and enemy FSM are preserved; adaptive AI and
+a boss remain Phase 3 scope.
 
 ---
 
@@ -34,27 +37,31 @@ waves, a boss and adaptive AI — it provides the verified base those later phas
 
 ## 3. Asset provenance (where everything came from)
 
-**Short answer: the gameplay layer uses no downloaded content; the Phase 1.5 environment
-uses five CC0 art kits.** Player, enemy, weapons and the base arena are built-in primitives.
-The environment props are imported Quaternius/Kenney CC0 FBX models, normalised into 559
-generated wrapper prefabs by `EnvironmentAssetBuilder`.
+**Short answer: Phase 1/1.5 built gameplay from Unity primitives and CC0 environment
+props; Phase 2 replaces the player/enemy visuals with two approved CC0 Quaternius character
+subsets.** The base arena and weapons remain built-in primitives; the environment props are
+imported Quaternius/Kenney CC0 FBX normalised into 559 wrapper prefabs.
 
 | Asset type | Source / how it was made |
 | --- | --- |
-| Base geometry (walls, ground, cover, spawn alcoves, player body, enemy body, gun/sword meshes) | Unity **built-in primitives** (`Cube`, `Cylinder`, `Sphere`, `Capsule`) instantiated, scaled and positioned by `ArenaBuilder.cs` |
-| Environment props (ruin facades, towers, arches, pillars, rocks, trees, bushes, grass, rubble, graveyard props) | **CC0** kits: Quaternius *Ultimate Modular Ruins* and *Ultimate Nature*; Kenney *Castle Kit*, *Nature Kit*, *Graveyard Kit*. Imported FBX (738 files, 1,514 files total, 33.4 MB) live in `Assets/ThirdParty/`; `EnvironmentAssetBuilder` generates 559 wrapper prefabs in `Assets/_Project/Prefabs/Environment/` and rebuilds `EnvironmentKit.asset` |
-| Materials (16) | `ArenaBuilder.MakeMaterial()` uses the built-in **Standard** shader for 15 materials; `M_Sky_Twilight.mat` is a procedural `Skybox/Procedural` material. Environment wrappers use the kits' imported Standard materials |
-| Textures | Four kit PNGs (one each for Castle, Graveyard and Ruins; none for the Nature kits); player/enemy materials are flat colours |
-| Character models / rigs / animations | **None** - player and enemy are primitives; the sword has a small code-driven swing |
+| Base geometry (walls, ground, cover, spawn alcoves, gun/sword meshes) | Unity **built-in primitives** (`Cube`, `Cylinder`, `Sphere`, `Capsule`) instantiated and positioned by `ArenaBuilder.cs` |
+| Environment props (ruin facades, towers, arches, pillars, rocks, trees, bushes, grass, rubble, graveyard props) | **CC0** kits: Quaternius *Ultimate Modular Ruins* and *Ultimate Nature*; Kenney *Castle Kit*, *Nature Kit*, *Graveyard Kit*. Imported FBX (738 files, 33.4 MB) live in `Assets/ThirdParty/`; `EnvironmentAssetBuilder` generates 559 wrapper prefabs and rebuilds `EnvironmentKit.asset` |
+| Player character | Quaternius **RPG Characters** — `Warrior.fbx` (+ `Warrior_Texture.png`, `Warrior_Sword.fbx`), enlarged to 1.9 m; clips `Idle`, `Walk`, `Run`, `Punch` (gun), `Sword_Attack`, `Death` |
+| Enemy character | Quaternius **Ultimate Monsters** — `Orc.fbx` (+ `Atlas_Monsters.png`), 2.0 m; clips `Idle`, `Walk`, `Run`, `Punch` (attack), `Death` |
+| Character generation | `CharacterAssetBuilder.cs` sets Generic-rig imports, strips imported colliders, builds `Player.controller`/`Enemy.controller` (locomotion blend tree + attack triggers + death bool) and `PlayerVisual`/`EnemyVisual` prefabs, and creates `M_Warrior`/`M_WarriorSword`/`M_Orc` |
+| Materials | Built-in **Standard** shader; `M_Sky_Twilight.mat` is a procedural `Skybox/Procedural` material. Character materials wrap the imported textures |
+| Textures | Kit PNGs plus `Warrior_Texture.png`, `Warrior_Sword_Texture.png`, `Atlas_Monsters.png` |
+| Animation | Imported clips (Generic rig, **root motion disabled**); gameplay movement stays on CharacterController/NavMeshAgent |
 | Audio | **None** - `AudioSource`/clip fields exist but are unassigned (future work) |
 | Font | Unity built-in **LegacyRuntime.ttf** (fallback Arial) |
 | NavMesh | **Baked** at build time by `NavMeshSurface.BuildNavMesh()` and saved as `Assets/_Project/Data/ArenaNavMesh.asset` |
-| Scene / prefabs | Generated and saved by `ArenaBuilder.cs` and `EnvironmentAssetBuilder.cs` |
+| Scene / prefabs | Generated and saved by `ArenaBuilder.cs`, `EnvironmentAssetBuilder.cs` and `CharacterAssetBuilder.cs` |
 | Package | `com.unity.ai.navigation` 1.1.5 from Unity's registry, resolved from the local package cache |
 
-Every kit ships its own `License.txt` declaring CC0; see `THIRD_PARTY_ASSETS.md`. The
-`.unity` / `.prefab` / `.mat` files are YAML because Unity stores text assets that way -
-they are normal Unity assets, not files you need to process manually.
+Every pack ships its own `License.txt` declaring CC0; see `THIRD_PARTY_ASSETS.md`. Note that
+the Ultimate Monsters `License.txt` is mislabelled "Ultimate Platformer Pack" upstream but
+grants CC0. The `.unity` / `.prefab` / `.mat` files are YAML because Unity stores text assets
+that way - they are normal Unity assets, not files you need to process manually.
 
 ---
 
@@ -84,7 +91,7 @@ scene in text form.
 It performs these steps:
 
 1. Resolve layer indices/masks (`Player`, `Enemy`, `Environment`).
-2. Create/refresh the 15 Standard materials.
+2. Create/refresh the Standard materials.
 3. Create an empty scene and configure lighting (moon directional light, trilight
    ambient, exponential-squared fog).
 4. Build the base arena from primitives (64×64 ground, walls with 3 openings, a north
@@ -94,32 +101,43 @@ It performs these steps:
 5. Build the ground NavMesh with `NavMeshSurface` (`CollectObjects.All`,
    `PhysicsColliders`) and export `ArenaNavMesh.asset`.
 6. Create spawn anchors and 8 patrol points.
-7. Create camera + player rig (CharacterController, body visuals, gun, sword, telemetry,
-   motor, health, weapon switcher) and wire private serialized fields via
-   `SerializedObject` (keeps runtime scripts encapsulated).
-8. Build the enemy as a prefab (NavMeshAgent + collider + health + FSM controller + visuals).
-9. Build the prototype spawner and assign anchors/waypoints/prefab.
-10. Build the HUD canvas (health, weapon, hints, telemetry, crosshair, enemy health, death).
+7. Create camera + player rig (CharacterController, imported `PlayerBody` visual with
+   `PlayerAnimationAdapter`, gun, sword, telemetry, motor, health, weapon switcher) and wire
+   private serialized fields via `SerializedObject`. Weapons are parented to the Warrior's
+   `Weapon.R` grip with bone-scale compensation.
+8. Build the enemy as a prefab (NavMeshAgent + root collider + health + FSM controller +
+   imported `EnemyBody` visual with `EnemyAnimationAdapter`).
+9. Build the `EnemySpawner` (anchors/waypoints/prefab) and `WaveManager` (default 5-wave
+   configuration, counters, intermission, restart). The Phase 1 prototype spawner is **not**
+   created. An existing Inspector wave configuration is captured before the rebuild and
+   restored afterwards.
+10. Build the HUD canvas (health, weapon, hints, telemetry, crosshair, enemy health, wave
+    counter, enemies remaining, announcements, countdown, death panel, RunComplete panel).
 11. Add `GameManager`, save a copy of the player prefab, save the scene, update Build Settings.
 
-Because everything is generated by this builder, the project can be rebuilt on any
-machine without importing art.
+`CharacterAssetBuilder` is a separate editor step (**Build Phase 2 Character Assets**) that
+imports the two approved FBX with a Generic rig, strips their colliders, creates the
+Animator Controllers and the visual prefabs consumed by `ArenaBuilder`.
+
+Because everything is generated by these builders, the project can be rebuilt on any
+machine without importing extra art.
 
 ---
 
 ## 6. Scene contents (quick facts)
 
-- Scene: `Assets/_Project/Scenes/Arena.unity` - **462 GameObjects**, text YAML.
+- Scene: `Assets/_Project/Scenes/Arena.unity` - text YAML, generated by `ArenaBuilder`.
 - Arena: **64 × 64** ground; walls at ±32.5 with a **north gate** and two **recessed side
   spawn alcoves** (the side spawns are deliberately not gate-shaped).
 - Cover: 4 central blocks + 2 low ruin walls + 4 outer blocks; 6 pillars (1 fallen);
   7 rocks; 6 trees; 2 roots.
 - Spawn anchors:
   - `PlayerSpawnPoint` **(0, 0, −26)**
-  - `BossSpawnPoint` **(0, 0, 28)** — reserved, unused in Phase 1
+  - `BossSpawnPoint` **(0, 0, 28)** — reserved, still unused
   - `MinionSpawnPoint_Left` **(−33, 0, 0)** — inside the left alcove
   - `MinionSpawnPoint_Right` **(33, 0, 0)** — inside the right alcove
 - 8 patrol waypoints around the arena.
+- One `EnemySpawner` + one `WaveManager`; **no** `PrototypeSideGateSpawner`.
 - Lighting: cool moonlight, fog (density 0.005), warm north gate light, cool alcove lights.
 
 ---
@@ -133,30 +151,33 @@ editor-only tooling is under `Assets/_Project/Editor`.
 ### Player (`Scripts/Player`)
 | File | Responsibility |
 | --- | --- |
-| `PlayerMotor.cs` | CharacterController movement, camera-relative WASD, gravity, facing; forwards moving time to telemetry |
-| `ThirdPersonCamera.cs` | Orbit camera (mouse X/Y), pitch clamp, SphereCast collision, cursor lock (Esc releases, click relocks), `V` first/third-person toggle (third-person default) |
-| `PlayerHealth.cs` | 100 HP, `IDamageable`, records damage taken, disables motor/weapons on death, raises `OnDied` for HUD |
+| `PlayerMotor.cs` | CharacterController movement, camera-relative WASD, gravity, facing; walk/run blend + Left Shift sprint; telemetry moving time; `TeleportTo` for restart |
+| `ThirdPersonCamera.cs` | Orbit camera (mouse X/Y), pitch clamp, SphereCast collision, cursor lock (Esc releases, click relocks), `V` first/third-person toggle (third-person default), `ResetView` for restart |
+| `PlayerHealth.cs` | 100 HP, `IDamageable`, records damage taken, disables motor/weapons on death, raises `OnDied`/`OnRevived` |
+| `PlayerAnimationAdapter.cs` | Drives `Speed`/`GunAttack`/`SwordAttack`/`Dead` from motor/weapons/health; shows the model sword only while equipped |
 
 ### Combat (`Scripts/Combat`)
 | File | Responsibility |
 | --- | --- |
 | `IDamageable.cs` | Shared damage contract (`TakeDamage`, `IsAlive`, `Transform`) so weapons and enemies are decoupled |
-| `WeaponBase.cs` | Abstract base: damage/cooldown/hit mask, equip/unequip, `TryUse()` rate limiting |
+| `WeaponBase.cs` | Abstract base: damage/cooldown/hit mask, equip/unequip, `TryUse()` rate limiting, `AttackPerformed` event |
 | `RangedWeapon.cs` | Hitscan gun: raycast from camera, damages first `IDamageable`, tracer line, records shots/hits + distance |
-| `MeleeWeapon.cs` | Sword: `OverlapSphere` arc, per-swing `HashSet` dedupe, local swing animation, records attacks/hits |
-| `WeaponSwitcher.cs` | Holds weapon list, keys 1/2, mouse-wheel cycling, routes LMB to the equipped weapon, raises `OnWeaponChanged` |
+| `MeleeWeapon.cs` | Sword: `OverlapSphere` arc, per-swing `HashSet` dedupe, optional procedural swing (disabled for the imported model), records attacks/hits |
+| `WeaponSwitcher.cs` | Holds weapon list, keys 1/2, mouse-wheel cycling, routes LMB to the equipped weapon, raises `OnWeaponChanged`, `Select()` API for tests |
 
 ### Enemies (`Scripts/Enemies`)
 | File | Responsibility |
 | --- | --- |
-| `EnemyHealth.cs` | 60 HP, `IDamageable`, `OnDied` event, destroys the enemy 1.5 s after death |
-| `BasicEnemy.cs` | Shared enemy data/actions: detection, line-of-sight raycast, move/stop/face, attack with cooldown, owns the FSM |
+| `EnemyHealth.cs` | 60 HP, `IDamageable`, single-fire `OnDied` event, destroys the enemy after its death animation |
+| `BasicEnemy.cs` | Shared enemy data/actions: detection, line-of-sight raycast, move/stop/face, attack with cooldown, owns the FSM, `StateChanged`/`AttackPerformed` events |
+| `EnemySpawner.cs` | Spawns from alternating side anchors with interval + max-active cap, NavMesh sampling, death tracking, cleanup; no wave state |
+| `EnemyAnimationAdapter.cs` | Drives `Speed`/`Attack`/`Dead` from the NavMeshAgent, enemy FSM and health |
 
 ### AI (`Scripts/AI`)
 | File | Responsibility |
 | --- | --- |
 | `IEnemyState.cs` | State interface (`Name`, `Enter`, `Tick`, `Exit`) |
-| `EnemyStateMachine.cs` | Minimal FSM: holds current state, swaps states, ticks it |
+| `EnemyStateMachine.cs` | Minimal FSM: holds current state, swaps states, ticks it, raises `StateChanged` |
 | `PatrolState.cs` | Walk waypoints with a wait at each; detect player (range + LOS) → Chase |
 | `ChaseState.cs` | NavMesh follow player; in attack range + LOS → Attack; past disengage range → ReturnToPatrol |
 | `AttackState.cs` | Stop, face player, damage on cooldown; out of range/LOS → Chase; escaped → ReturnToPatrol |
@@ -165,17 +186,23 @@ editor-only tooling is under `Assets/_Project/Editor`.
 ### Environment / UI / Data / Managers
 | File | Responsibility |
 | --- | --- |
-| `Environment/PrototypeSideGateSpawner.cs` | Instantiates exactly one enemy at each side anchor, snaps to NavMesh, assigns shared waypoints |
-| `UI/HUDController.cs` | Health bar, weapon label, hints, live telemetry, crosshair, enemy-under-crosshair health, death text |
+| `Environment/PrototypeSideGateSpawner.cs` | **Historical reference only** - no longer instantiated (superseded by `EnemySpawner` + `WaveManager`) |
+| `UI/HUDController.cs` | Health, weapon, hints, telemetry, crosshair, enemy health, wave/total, enemies remaining, announcements, intermission countdown, death/RunComplete panels + restart |
 | `Data/PlayerTelemetry.cs` | Read-only combat statistics (see §8); resettable |
-| `Managers/GameManager.cs` | `R` resets telemetry; hook for a future round manager |
+| `Data/WaveDefinition.cs` | Serializable wave config (enemy count, spawn interval, max active, intermission) + validated defaults |
+| `Managers/WaveManager.cs` | Single owner of run state, wave index, counters, intermission, RunComplete, player death and restart |
+| `Managers/GameManager.cs` | Contextual `R` (restart while dead/complete, else telemetry reset); forwards restart to `WaveManager` |
 
 ### Editor tools (`Assets/_Project/Editor`)
 | File | Responsibility |
 | --- | --- |
-| `ArenaBuilder.cs` | Generates the entire scene/prefabs/materials/NavMesh (menu + batch) |
-| `Phase1Validator.cs` | Static validation of layers, objects, components, anchors, prefab, build settings, NavMesh coverage |
-| `PlayModeSmokeTest.cs` | Automated Play Mode check: spawns, NavMesh, FSM, weapons + wheel cycle, camera toggle, telemetry, damage, exceptions |
+| `ArenaBuilder.cs` | Generates the scene/prefabs/materials/NavMesh and Phase 2 wiring; preserves Inspector wave config |
+| `CharacterAssetBuilder.cs` | Imports the approved FBX, builds character materials, Animator Controllers and visual prefabs |
+| `Phase1Validator.cs` | Historical Phase 1 static validation (unchanged; fails on Phase 2 by design) |
+| `PlayModeSmokeTest.cs` | Historical Phase 1 smoke test (unchanged; expects the removed spawner) |
+| `Phase2Validator.cs` | Phase 2 static gate: wave systems, references, HUD, character visuals, 3/4/5-wave configs |
+| `Phase2SmokeTest.cs` | Phase 2 Play Mode gate: full run, intermission, RunComplete, restart, death, 4/5-wave configs |
+| `Phase2Screenshot.cs` | Captures player/enemy review screenshots |
 
 ---
 
@@ -191,7 +218,7 @@ editor-only tooling is under `Assets/_Project/Editor`.
 | `RangedAccuracy`, `MeleeAccuracy` | Derived hit ratios |
 
 Important scoping point: this component only **records**. No enemy reads it yet — that is
-intentional Phase 1 scope. It is exposed via read-only properties so a later adaptive
+intentional Phase 2 scope. It is exposed via read-only properties so the Phase 3 adaptive
 system can consume it safely.
 
 ---
@@ -221,7 +248,7 @@ ReturnToPatrol ◀────────────── Attack
 | Thing | Value |
 | --- | --- |
 | Player health | 100 |
-| Player move speed | 6 m/s (gravity −20) |
+| Player move speed | Walk 4 m/s, sprint 6 m/s (Left Shift, gravity −20) |
 | Camera distance / pitch clamp | 5 m / −30° to 70° |
 | Gun | 25 damage, 0.25 s cooldown, 100 m range |
 | Sword | 30 damage, 0.55 s cooldown, 2.2 m radius |
@@ -230,6 +257,10 @@ ReturnToPatrol ◀────────────── Attack
 | Enemy patrol / chase speed | 2 / 4.5 m/s |
 | Enemy attack | 10 damage, 1.2 s cooldown |
 | Layer masks | Gun = Environment\|Enemy; Sword = Enemy; LOS/Camera = Environment |
+| Waves (default 5) | 3/1.4s/2/5s, 5/1.2s/3/5s, 7/1.0s/4/6s, 9/0.9s/5/6s, 12/0.8s/6/0s (count/interval/max active/intermission) |
+| Wave range | 3-5 (validated before a run) |
+| Character heights | Warrior 1.9 m, Orc 2.0 m; imported colliders stripped |
+| Enemy death destroy delay | 1.5 s default (longer than the Orc Death clip, 0.77 s) |
 
 Derived balance: gun kills in 3 hits, sword in 2; enemy kills the player in 10 hits.
 
@@ -244,29 +275,33 @@ Derived balance: gun kills in 3 hits, sword in 2; enemy kills the player in 10 h
 | `IDamageable` interface | Gun, sword and enemy all damage through one contract; adding new damage sources/targets is trivial |
 | `WeaponBase` abstraction | Cooldown/equip logic is shared; a new weapon is just one subclass — the player and switcher don't change |
 | FSM (one class per state) | Simple, readable, exam-friendly; states are isolated and easy to extend for the boss later |
-| Telemetry-only in Phase 1 | Keeps the adaptive system out of scope now but proves the data pipeline exists and is recorded correctly |
-| Generated primitives | Reproducible, no art dependency, fast to iterate; art can replace visuals later without touching logic |
+| Telemetry-only in Phase 2 | Keeps the adaptive system out of scope but proves the data pipeline exists and is recorded correctly |
+| Generated content | Reproducible, fast to iterate; `ArenaBuilder`/`CharacterAssetBuilder` regenerate scene, prefabs, materials, NavMesh and characters deterministically |
 | External NavMesh asset | Keeps scene serialization in text form |
 | `SerializedObject` wiring in builder | Lets fields stay `private [SerializeField]` while still being configured automatically |
 | Layer masks | Prevents self-hits, lets walls block shots/LOS, keeps camera out of geometry; efficient and explicit |
+| `WaveDefinition` as a serializable class | Inspector-editable arrays without extra asset files; validated at run start; builder preserves overrides |
+| `WaveManager` owns state, `EnemySpawner` owns spawning | Single responsibility: no duplicated wave logic, no second spawner; death tracking has one path |
+| Imported characters with Generic rig | Keeps gameplay movement on CharacterController/NavMeshAgent; animation is cosmetic and root motion stays off |
+| Hand-bone weapon attachment | Weapons follow the real animation without changing the existing weapon/detection code; bone-scale compensation keeps authored size |
+| In-place restart (no scene reload) | Faster, keeps generated scene state; resets health/position/telemetry/counters explicitly |
+| No pooling yet | Wave sizes are small; add pooling only if profiling shows a need |
 
 ---
 
 ## 12. How the work was verified (say this in the viva)
 
-1. **Compile:** Unity batch compile — **0 errors, 0 warnings**.
-2. **Static validator** (`Phase1Validator`, `VALIDATION_PASS`): layers exist; Arena opens;
-   Player/Camera/Spawner/HUD/GameManager present; player components + tag + layer;
-   camera targets player; anchors at exact expected positions; enemy prefab has
-   NavMeshAgent/Health/BasicEnemy/Collider and is on Enemy layer; scene in Build Settings;
-   baked NavMesh asset exists; NavMesh covers centre, player spawn, both recessed side
-   alcoves and the boss anchor. **44/44 checks pass** (closeout re-run 2026-12-13).
-3. **Play Mode smoke test** (`SMOKE_PASS`): exactly **2 enemies spawned**, both **on the
-   NavMesh**, FSM initialised in **Patrol**; Player and all components present; gun and
-   sword switch, fire/swing and record telemetry; wheel `CycleWeapon` changes the weapon;
-   `V` camera toggle changes view and toggles back; enemy health decreases when damaged;
-   **0 runtime exceptions**. **19/19 checks pass** (closeout re-run 2026-12-13).
-4. **Manual checklist** (see README) for human feel/playtesting.
+1. **Compile:** Unity batch compile — **0 errors**.
+2. **Static validator** (`Phase2Validator`, `PHASE2_VALIDATION_PASS`): wave systems and
+   references, HUD, character visuals/Animators (root motion off), 3/4/5-wave configs.
+3. **Play Mode smoke test** (`Phase2SmokeTest`, `PHASE2_SMOKE_PASS`): 3-wave run with
+   max-active cap, HUD, animation adapters, Gun/Sword equip, intermission, RunComplete
+   (3 waves / 3 defeated), restart with full health/spawn/telemetry reset, 4- and 5-wave
+   configs, player death cleanup and revival; **0 runtime exceptions/errors**.
+4. **Historical Phase 1 evidence** at commit `1b62705`: validator **44/44**,
+   smoke **19/19**. Those tools are unchanged and now fail by design (they assert the removed
+   prototype spawner and exactly 2 enemies).
+5. **Manual checklist** (see README) for human feel/playtesting.
 
 Honest disclosure: verification was automated/headless (batch compile, static checks,
 Play Mode smoke test) plus a manual checklist. It is not a substitute for extended
@@ -281,15 +316,36 @@ A: The project was already on the Built-in pipeline and a prototype with Standar
 materials does not need URP; avoiding a pipeline migration reduced risk.
 
 **Q: Why a finite-state machine instead of a behaviour tree / utility AI?**
-A: Phase 1 needs one readable enemy. An FSM is small, deterministic and easy to explain
-and extend. The state interface means a boss or utility system can be added later without
-rewriting the controller.
+A: The enemy is a readable melee FSM: small, deterministic and easy to explain and extend.
+The state interface means a boss or utility system can be added later without rewriting the
+controller.
 
 **Q: Where does the "adaptive" part come in?**
-A: Not in Phase 1 by design. `PlayerTelemetry` already records accuracy, damage taken,
-attack distance and movement time. A later layer will read those values to bias enemy
-composition/behaviour (e.g., more melee if the player favours range). Keeping it
-record-only now avoids building adaptation on unverified data.
+A: Not in Phase 2 by design. `PlayerTelemetry` already records accuracy, damage taken,
+attack distance and movement time. A Phase 3 layer will read those values to bias enemy
+composition/behaviour (e.g., more melee if the player favours range). Keeping it record-only
+now avoids building adaptation on unverified data.
+
+**Q: How do waves work?**
+A: `WaveManager` owns the run. It validates the `WaveDefinition[]` (3-5), asks `EnemySpawner`
+to spawn each wave (interval + max active), listens for `EnemyHealth.OnDied`, waits until all
+enemies are spawned and alive = 0, then runs an intermission or ends the run. `EnemySpawner`
+never starts or ends a wave.
+
+**Q: How do you avoid double-counting deaths or ending a wave early?**
+A: `EnemyHealth.OnDied` fires once and the spawner unsubscribes after handling it. Wave
+completion checks both `PendingCount == 0` and `EnemiesAlive == 0`, so a wave cannot end
+while it is still spawning.
+
+**Q: How does restart work without reloading the scene?**
+A: `WaveManager.RestartRun` clears enemies, resets counters/telemetry, restores player
+health, teleports to `PlayerSpawnPoint`, resets the camera view and starts Wave 1 again.
+`GameManager` maps contextual `R` (and the on-screen buttons) to this path.
+
+**Q: Why keep `PrototypeSideGateSpawner.cs` if it is unused?**
+A: It is the Phase 1 historical gate and is preserved unchanged as a reference; it is not
+added to the scene, so there is exactly one spawning system. The Phase 1 tools also remain
+unchanged for historical evidence.
 
 **Q: How does damage work across gun, sword and enemy?**
 A: Everything implements/passes through `IDamageable.TakeDamage(...)`. The gun raycasts,
@@ -305,44 +361,56 @@ A: Subclass `WeaponBase`, implement `PerformAttack`, add it to the `WeaponSwitch
 array. No changes to the player controller are needed.
 
 **Q: How would you add a boss?**
-A: Reuse `EnemyHealth` + `BasicEnemy` (or a subclass) and add new FSM states/branching;
-spawn it at `BossSpawnPoint`. The anchors and data model already exist.
+A: Reuse `EnemyHealth` (or a dedicated controller) with new FSM states/branching; spawn it
+at `BossSpawnPoint` and gate it through `WaveManager`. The anchors and wave data model
+already exist.
 
-**Q: Why are the visuals simple primitives?**
-A: It is a functional prototype; primitives keep it reproducible and dependency-free.
-Visuals are replaceable without touching gameplay code because logic lives in scripts
-and materials are separate assets.
+**Q: Why did the visuals change from primitives to imported characters?**
+A: Phase 2's brief approved a low-poly professional look: one Quaternius Warrior and one
+Orc (both CC0). Animation is cosmetic via adapters and Generic-rig Animator Controllers;
+gameplay movement stays on CharacterController/NavMeshAgent with root motion disabled, so
+combat code was untouched. Weapons are parented to the `Weapon.R` grip so they follow the
+animation.
+
+**Q: Why does the model's sword hide when the gun is equipped?**
+A: The Warrior FBX includes its own sword mesh. Showing it only while the Sword weapon is
+equipped keeps the gun pose readable without editing the imported mesh.
 
 **Q: Why is the NavMesh a separate asset?**
 A: Embedding it in the scene forced binary serialization; a separate `NavMeshData`
 asset keeps the scene readable text and lets the bake be reused.
 
 **Q: How is the scene reproducible?**
-A: `ArenaBuilder` regenerates scene, prefabs, materials and NavMesh deterministically
-from code. It runs from the menu or in batch mode.
+A: `ArenaBuilder` regenerates scene, prefabs, materials and NavMesh deterministically from
+code; `CharacterAssetBuilder` regenerates controllers and character prefabs. Both run from
+the menu or in batch mode.
 
-**Q: What are the Phase 1 limitations?**
-A: No waves, boss, adaptive AI, scoring, audio or save system; the environment props are
-CC0 but the player and enemy are still primitives; player death does not reload the scene;
-telemetry is recorded but not consumed.
+**Q: What are the current limitations?**
+A: No boss, adaptive AI, extra enemy varieties, scoring, audio or save system; telemetry is
+recorded but not consumed; the held gun/sword remain primitives; verification is headless
+smoke-level; player death/restart is in-place by design.
 
 **Q: What is next?**
-A: Wave manager → boss → adaptive layer consuming telemetry → audio/VFX/UI polish.
+A: Phase 3 — a playstyle profile consuming telemetry, adaptive wave composition/behaviour,
+optional enemy variety/boss, then audio/VFX polish.
 
 ---
 
 ## 14. Two-minute demo script
 
-1. Open `Arena.unity`, press Play. Note two enemies patrolling out of the recessed side
-   alcoves.
-2. Move with WASD, look with the mouse; show camera collision near a wall.
-3. Equip gun (`1`), shoot an enemy; point at the HUD telemetry (shots/hits increase) and
-   the enemy health bar under the crosshair.
-4. Equip sword (`2` or mouse wheel), approach and swing; show melee telemetry.
-5. Press `V` to show first person, then `V` again to return to third person.
-6. Step into an enemy's view; show Patrol → Chase → Attack and health dropping.
-7. Press `R` to reset telemetry.
-8. (Optional) Run the validator/smoke test to show automated verification.
+1. Open `Arena.unity`, press Play. Wave 1 starts; Orcs spawn from the recessed side alcoves.
+2. Move with WASD, sprint with Left Shift; show the Warrior walk/run animation and camera
+   collision near a wall.
+3. Equip gun (`1`), shoot an enemy; point at the HUD telemetry (shots/hits increase), the
+   enemy health bar under the crosshair and the wave counter/enemies remaining.
+4. Equip sword (`2` or mouse wheel), approach and swing; show the model sword appearing and
+   melee telemetry.
+5. Press `V` to show first person (body hidden), then `V` again to return to third person.
+6. Clear the wave; show the intermission countdown and announcement, then Wave 2 starting.
+7. Let the player die; show the death screen, then restart with `R`/Restart — health,
+   position and telemetry reset without a reload.
+8. Clear all waves to show the RunComplete panel and restart from it.
+9. (Optional) Run the Phase 2 validator/smoke test to show automated verification.
 
 ---
 
@@ -351,20 +419,28 @@ A: Wave manager → boss → adaptive layer consuming telemetry → audio/VFX/UI
 ```
 README.md                              Setup, controls, verification
 VIVA_NOTES.md                          This document
+PROJECT_STATUS.md                      Authoritative status / handoff
+THIRD_PARTY_ASSETS.md                  Licences and provenance
 Assets/_Project/Scenes/Arena.unity     Generated playable scene
 Assets/_Project/Data/ArenaNavMesh.asset
+Assets/_Project/Data/EnvironmentKit.asset
 Assets/_Project/Prefabs/Player/Player.prefab
 Assets/_Project/Prefabs/Enemies/BasicEnemy.prefab
-Assets/_Project/Materials/*.mat        16 materials (15 Standard + procedural skybox)
-Assets/_Project/Scripts/...            21 runtime scripts (Player, Combat, Enemies, AI, Environment, UI, Data, Managers)
+Assets/_Project/Prefabs/Characters/PlayerVisual.prefab, EnemyVisual.prefab
+Assets/_Project/Animations/Player/Player.controller, Animations/Enemy/Enemy.controller
+Assets/_Project/Materials/*.mat        19 materials (18 Standard + procedural skybox)
+Assets/_Project/Scripts/...            26 runtime scripts (Player, Combat, Enemies, AI, Environment, UI, Data, Managers)
 Assets/_Project/Editor/ArenaBuilder.cs
+Assets/_Project/Editor/CharacterAssetBuilder.cs
 Assets/_Project/Editor/EnvironmentAssetBuilder.cs
 Assets/_Project/Editor/Phase1Validator.cs
 Assets/_Project/Editor/PlayModeSmokeTest.cs
 Assets/_Project/Editor/Phase1_5Screenshot.cs
-Assets/_Project/Data/EnvironmentKit.asset
+Assets/_Project/Editor/Phase2Validator.cs
+Assets/_Project/Editor/Phase2SmokeTest.cs
+Assets/_Project/Editor/Phase2Screenshot.cs
 Assets/_Project/Prefabs/Environment/   559 generated wrapper prefabs
-Assets/ThirdParty/                     Five CC0 kits (Quaternius, Kenney) + License.txt files
+Assets/ThirdParty/                     Five CC0 kits + selected Quaternius Warrior/Orc subsets + License.txt files
 Packages/manifest.json                 ai.navigation 1.1.5
 ProjectSettings/...                    layers, serialization, build settings
 ```

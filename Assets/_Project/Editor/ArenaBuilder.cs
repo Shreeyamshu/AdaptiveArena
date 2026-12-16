@@ -31,6 +31,8 @@ namespace AdaptiveArena.EditorTools
         private const string MaterialFolder = "Assets/_Project/Materials";
         private const string EnemyPrefabPath = "Assets/_Project/Prefabs/Enemies/BasicEnemy.prefab";
         private const string PlayerPrefabPath = "Assets/_Project/Prefabs/Player/Player.prefab";
+        private const string PlayerVisualPath = "Assets/_Project/Prefabs/Characters/PlayerVisual.prefab";
+        private const string EnemyVisualPath = "Assets/_Project/Prefabs/Characters/EnemyVisual.prefab";
         private const string EnvironmentKitPath = "Assets/_Project/Data/EnvironmentKit.asset";
 
         private static int _layerPlayer;
@@ -105,6 +107,9 @@ namespace AdaptiveArena.EditorTools
             ResolveLayers();
             EnsureMaterials();
 
+            // Inspector-edited wave configuration survives a scene rebuild.
+            WaveDefinition[] preservedWaves = CaptureWaveConfiguration();
+
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             ConfigureLighting();
@@ -130,13 +135,15 @@ namespace AdaptiveArena.EditorTools
             SetRef(thirdPerson, "target", player.transform);
             SetInt(thirdPerson, "collisionMask", _environmentMask);
 
-            // --- Enemy prefab + prototype spawner ---
+            // --- Enemy prefab + Phase 2 wave systems ---
             GameObject enemyPrefab = BuildEnemyPrefab();
-            BuildSpawner(leftSpawn.transform, rightSpawn.transform, enemyPrefab, waypoints);
+            EnemySpawner spawner = BuildEnemySpawner(leftSpawn.transform, rightSpawn.transform, enemyPrefab, waypoints);
 
-            // --- HUD + manager ---
-            BuildHud(player, camera);
-            BuildGameManager(player);
+            // --- HUD + managers ---
+            HUDController hud = BuildHud(player, camera);
+            WaveManager waveManager = BuildWaveManager(
+                player, spawner, playerSpawn.transform, camera, hud, preservedWaves);
+            BuildGameManager(player, waveManager);
 
             // --- Player prefab copy (optional, for organisation only) ---
             TrySavePlayerPrefab(player);
@@ -999,13 +1006,9 @@ namespace AdaptiveArena.EditorTools
             controller.skinWidth = 0.02f;
             controller.stepOffset = 0.3f;
 
-            GameObject body = BuildCapsule("PlayerBody", player.transform, new Vector3(0f, 1f, 0f), Vector3.one, Quaternion.identity, _playerMat);
+            GameObject body = InstantiateCharacterVisual(PlayerVisualPath, "PlayerBody", player.transform, _playerMat, 2f);
             body.layer = _layerPlayer;
-            RemoveCollider(body);
-
-            GameObject facing = BuildBox("PlayerFacing", player.transform, new Vector3(0f, 1.2f, 0.5f), new Vector3(0.2f, 0.2f, 0.3f), Quaternion.identity, _playerMat);
-            facing.layer = _layerPlayer;
-            RemoveCollider(facing);
+            RemoveColliders(body);
 
             PlayerTelemetry telemetry = player.AddComponent<PlayerTelemetry>();
             PlayerMotor motor = player.AddComponent<PlayerMotor>();
@@ -1062,10 +1065,96 @@ namespace AdaptiveArena.EditorTools
             SetRef(switcher, "telemetry", telemetry);
             SetInt(switcher, "startingWeaponIndex", 0);
 
+            // --- Character animation + hand attachments ---
+            PlayerAnimationAdapter animation = player.AddComponent<PlayerAnimationAdapter>();
+            SetRef(animation, "animator", body.GetComponentInChildren<Animator>(true));
+            SetRef(animation, "motor", motor);
+            SetRef(animation, "health", health);
+            SetRefArray(animation, "weapons", new Object[] { gun, sword });
+            SetRef(animation, "weaponSwitcher", switcher);
+            SetBool(sword, "proceduralSwing", false);
+
+            Transform modelSword = FindBone(body.transform, "Warrior_Sword");
+            if (modelSword != null)
+            {
+                SetRef(animation, "modelSword", modelSword.gameObject);
+                // The gun is the starting weapon, so hide the model's built-in
+                // sword until the sword is actually equipped.
+                modelSword.gameObject.SetActive(false);
+            }
+
+            Transform hand = modelSword != null && modelSword.parent != null
+                ? modelSword.parent
+                : FindBone(body.transform, "Weapon.R");
+            if (hand != null)
+            {
+                Vector3 grip = modelSword != null ? modelSword.position : hand.position;
+                AttachToBone(gunPivot.transform, hand, grip, player.transform.forward);
+                AttachToBone(swordPivot.transform, hand, grip, player.transform.forward);
+            }
+            else
+            {
+                Debug.LogWarning("[ArenaBuilder] Player hand bone not found; weapons stay on the player root.");
+            }
+
             // Only the gun should start active; the switcher re-equips at runtime too.
             swordPivot.SetActive(false);
 
             return player;
+        }
+
+        private static GameObject InstantiateCharacterVisual(
+            string prefabPath, string name, Transform parent, Material fallbackMaterial, float fallbackHeight)
+        {
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+            if (prefab != null)
+            {
+                GameObject instance = PrefabUtility.InstantiatePrefab(prefab) as GameObject;
+                instance.name = name;
+                instance.transform.SetParent(parent, false);
+                instance.transform.localPosition = Vector3.zero;
+                instance.transform.localRotation = Quaternion.identity;
+                return instance;
+            }
+
+            Debug.LogWarning("[ArenaBuilder] Character visual missing at " + prefabPath + "; using a primitive fallback.");
+            GameObject fallback = BuildCapsule(name, parent, new Vector3(0f, fallbackHeight * 0.5f, 0f),
+                new Vector3(1f, fallbackHeight * 0.5f, 1f), Quaternion.identity, fallbackMaterial);
+            return fallback;
+        }
+
+        private static Transform FindBone(Transform root, string boneName)
+        {
+            Transform[] all = root.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i].name == boneName) return all[i];
+            }
+            return null;
+        }
+
+        private static void AttachToBone(Transform pivot, Transform bone, Vector3 gripPosition, Vector3 worldForward)
+        {
+            pivot.SetParent(bone, false);
+
+            // Rig bones are frequently scaled (e.g. 100x with a 0.01 armature
+            // root). Compensate so the gameplay weapon keeps its authored size.
+            Vector3 boneScale = bone.lossyScale;
+            pivot.localScale = new Vector3(
+                Mathf.Approximately(boneScale.x, 0f) ? 1f : 1f / boneScale.x,
+                Mathf.Approximately(boneScale.y, 0f) ? 1f : 1f / boneScale.y,
+                Mathf.Approximately(boneScale.z, 0f) ? 1f : 1f / boneScale.z);
+
+            pivot.position = gripPosition;
+
+            if (worldForward.sqrMagnitude > 0.0001f)
+            {
+                pivot.rotation = Quaternion.LookRotation(worldForward.normalized, Vector3.up);
+            }
+            else
+            {
+                pivot.localRotation = Quaternion.identity;
+            }
         }
 
         private static void TrySavePlayerPrefab(GameObject player)
@@ -1107,17 +1196,9 @@ namespace AdaptiveArena.EditorTools
             EnemyHealth enemyHealth = temp.AddComponent<EnemyHealth>();
             BasicEnemy enemy = temp.AddComponent<BasicEnemy>();
 
-            GameObject body = BuildCapsule("EnemyBody", temp.transform, new Vector3(0f, 1f, 0f), Vector3.one, Quaternion.identity, _enemyMat);
-            body.layer = _layerEnemy;
-            RemoveCollider(body);
-
-            GameObject head = BuildSphere("EnemyHead", temp.transform, new Vector3(0f, 1.9f, 0f), new Vector3(0.55f, 0.55f, 0.55f), Quaternion.identity, _enemyMat);
-            head.layer = _layerEnemy;
-            RemoveCollider(head);
-
-            GameObject eye = BuildBox("EnemyEye", temp.transform, new Vector3(0f, 1.7f, 0.28f), new Vector3(0.28f, 0.12f, 0.08f), Quaternion.identity, _glowWarm);
-            eye.layer = _layerEnemy;
-            RemoveCollider(eye);
+            GameObject visual = InstantiateCharacterVisual(EnemyVisualPath, "EnemyBody", temp.transform, _enemyMat, 2f);
+            visual.layer = _layerEnemy;
+            RemoveColliders(visual);
 
             GameObject eyePoint = CreateEmpty("EyePoint", temp.transform, new Vector3(0f, 1.6f, 0.2f));
 
@@ -1125,6 +1206,11 @@ namespace AdaptiveArena.EditorTools
             SetRef(enemy, "health", enemyHealth);
             SetRef(enemy, "eyePoint", eyePoint.transform);
             SetInt(enemy, "lineOfSightMask", _environmentMask);
+
+            EnemyAnimationAdapter animation = temp.AddComponent<EnemyAnimationAdapter>();
+            SetRef(animation, "animator", visual.GetComponentInChildren<Animator>(true));
+            SetRef(animation, "enemy", enemy);
+            SetRef(animation, "health", enemyHealth);
 
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(temp, EnemyPrefabPath);
             Object.DestroyImmediate(temp);
@@ -1137,10 +1223,10 @@ namespace AdaptiveArena.EditorTools
             return prefab;
         }
 
-        private static void BuildSpawner(Transform leftSpawn, Transform rightSpawn, GameObject enemyPrefab, Transform[] waypoints)
+        private static EnemySpawner BuildEnemySpawner(Transform leftSpawn, Transform rightSpawn, GameObject enemyPrefab, Transform[] waypoints)
         {
-            GameObject go = CreateEmpty("PrototypeSpawner", null);
-            PrototypeSideGateSpawner spawner = go.AddComponent<PrototypeSideGateSpawner>();
+            GameObject go = CreateEmpty("EnemySpawner", null);
+            EnemySpawner spawner = go.AddComponent<EnemySpawner>();
 
             SetRef(spawner, "enemyPrefab", enemyPrefab);
             SetRef(spawner, "leftSpawn", leftSpawn);
@@ -1152,13 +1238,104 @@ namespace AdaptiveArena.EditorTools
                 waypointObjects[i] = waypoints[i];
             }
             SetRefArray(spawner, "patrolWaypoints", waypointObjects);
+
+            return spawner;
+        }
+
+        private static WaveManager BuildWaveManager(
+            GameObject player,
+            EnemySpawner spawner,
+            Transform playerSpawn,
+            Camera camera,
+            HUDController hud,
+            WaveDefinition[] preservedWaves)
+        {
+            GameObject go = CreateEmpty("WaveManager", null);
+            WaveManager manager = go.AddComponent<WaveManager>();
+
+            SetRef(manager, "spawner", spawner);
+            SetRef(manager, "playerHealth", player.GetComponent<PlayerHealth>());
+            SetRef(manager, "playerMotor", player.GetComponent<PlayerMotor>());
+            SetRef(manager, "telemetry", player.GetComponent<PlayerTelemetry>());
+            SetRef(manager, "weaponSwitcher", player.GetComponent<WeaponSwitcher>());
+            SetRef(manager, "cameraController", camera.GetComponent<ThirdPersonCamera>());
+            SetRef(manager, "playerSpawnPoint", playerSpawn);
+
+            WaveDefinition[] config = preservedWaves != null && preservedWaves.Length > 0
+                ? preservedWaves
+                : WaveDefinition.CreateDefaultProgression();
+            SetWaveDefinitions(manager, config);
+
+            if (hud != null)
+            {
+                SetRef(hud, "waveManager", manager);
+            }
+
+            return manager;
+        }
+
+        /// <summary>
+        /// Reads the WaveManager configuration from the scene that is about to
+        /// be regenerated. Returns null when the scene is not loaded or has no
+        /// configuration yet.
+        /// </summary>
+        private static WaveDefinition[] CaptureWaveConfiguration()
+        {
+            Scene active = EditorSceneManager.GetActiveScene();
+            if (!active.IsValid() || active.path != ScenePath)
+            {
+                return null;
+            }
+
+            GameObject[] roots = active.GetRootGameObjects();
+            for (int i = 0; i < roots.Length; i++)
+            {
+                WaveManager manager = roots[i].GetComponentInChildren<WaveManager>(true);
+                if (manager == null) continue;
+
+                WaveDefinition[] copy = manager.GetWaveDefinitionsCopy();
+                if (copy != null && copy.Length > 0)
+                {
+                    return copy;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Writes wave definitions through SerializedObject because
+        /// WaveDefinition is a plain serializable class, not an asset.
+        /// </summary>
+        private static void SetWaveDefinitions(WaveManager manager, WaveDefinition[] definitions)
+        {
+            SerializedObject so = new SerializedObject(manager);
+            SerializedProperty array = so.FindProperty("waves");
+
+            if (array == null)
+            {
+                Debug.LogError("[ArenaBuilder] WaveManager.waves not found.");
+                return;
+            }
+
+            array.arraySize = definitions.Length;
+            for (int i = 0; i < definitions.Length; i++)
+            {
+                SerializedProperty element = array.GetArrayElementAtIndex(i);
+                element.FindPropertyRelative("enemyCount").intValue = definitions[i].EnemyCount;
+                element.FindPropertyRelative("spawnInterval").floatValue = definitions[i].SpawnInterval;
+                element.FindPropertyRelative("maxActiveEnemies").intValue = definitions[i].MaxActiveEnemies;
+                element.FindPropertyRelative("intermissionDuration").floatValue = definitions[i].IntermissionDuration;
+            }
+
+            so.ApplyModifiedPropertiesWithoutUndo();
         }
 
         // ------------------------------------------------------------------
         // HUD
         // ------------------------------------------------------------------
 
-        private static void BuildHud(GameObject player, Camera camera)
+        private static HUDController BuildHud(GameObject player, Camera camera)
         {
             PlayerHealth health = player.GetComponent<PlayerHealth>();
             WeaponSwitcher switcher = player.GetComponent<WeaponSwitcher>();
@@ -1231,11 +1408,53 @@ namespace AdaptiveArena.EditorTools
             Text enemyText = AddText(enemyTextRt, "Enemy", 16, TextAnchor.MiddleCenter, Color.white, font);
             enemyGroupRt.gameObject.SetActive(false);
 
-            // Death message (centre).
-            RectTransform deathRt = NewUi("Death Text", canvasRt);
-            SetRect(deathRt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(800f, 160f));
-            Text deathText = AddText(deathRt, "YOU DIED", 72, TextAnchor.MiddleCenter, new Color(0.9f, 0.1f, 0.1f, 1f), font);
-            deathRt.gameObject.SetActive(false);
+            // Wave progress (top-right).
+            RectTransform waveRt = NewUi("Wave Text", canvasRt);
+            SetRect(waveRt, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-30f, -30f), new Vector2(320f, 40f));
+            Text waveText = AddText(waveRt, "WAVE -", 30, TextAnchor.UpperRight, new Color(1f, 0.86f, 0.55f, 1f), font);
+
+            RectTransform enemiesRt = NewUi("Enemies Text", canvasRt);
+            SetRect(enemiesRt, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-30f, -76f), new Vector2(320f, 30f));
+            Text enemiesText = AddText(enemiesRt, "Enemies: 0", 22, TextAnchor.UpperRight, Color.white, font);
+
+            // Wave announcements (centre).
+            RectTransform announcementRt = NewUi("Announcement Text", canvasRt);
+            SetRect(announcementRt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 150f), new Vector2(900f, 90f));
+            Text announcementText = AddText(announcementRt, "", 48, TextAnchor.MiddleCenter, new Color(1f, 0.82f, 0.4f, 1f), font);
+
+            // Death panel (centre).
+            RectTransform deathPanelRt = NewUi("Death Panel", canvasRt);
+            SetRect(deathPanelRt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(720f, 320f));
+            AddImage(deathPanelRt, new Color(0.04f, 0.04f, 0.06f, 0.92f));
+
+            RectTransform deathTitleRt = NewUi("Death Text", deathPanelRt);
+            SetRect(deathTitleRt, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -40f), new Vector2(680f, 90f));
+            Text deathText = AddText(deathTitleRt, "YOU DIED", 64, TextAnchor.MiddleCenter, new Color(0.92f, 0.16f, 0.16f, 1f), font);
+
+            RectTransform deathHintRt = NewUi("Death Hint", deathPanelRt);
+            SetRect(deathHintRt, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -140f), new Vector2(680f, 40f));
+            Text deathHintText = AddText(deathHintRt, "Press R or click Restart", 22, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.85f), font);
+
+            Button deathRestartButton = AddButton(deathPanelRt, "Restart", font,
+                new Vector2(0f, -190f), new Vector2(260f, 58f));
+            deathPanelRt.gameObject.SetActive(false);
+
+            // Run complete panel (centre).
+            RectTransform runPanelRt = NewUi("Run Complete Panel", canvasRt);
+            SetRect(runPanelRt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(760f, 560f));
+            AddImage(runPanelRt, new Color(0.04f, 0.06f, 0.09f, 0.94f));
+
+            RectTransform runTitleRt = NewUi("Run Complete Title", runPanelRt);
+            SetRect(runTitleRt, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -34f), new Vector2(720f, 60f));
+            Text runTitleText = AddText(runTitleRt, "RUN COMPLETE", 48, TextAnchor.MiddleCenter, new Color(0.4f, 0.9f, 1f, 1f), font);
+
+            RectTransform runStatsRt = NewUi("Run Complete Stats", runPanelRt);
+            SetRect(runStatsRt, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -110f), new Vector2(700f, 320f));
+            Text runStatsText = AddText(runStatsRt, "", 22, TextAnchor.UpperCenter, Color.white, font);
+
+            Button runRestartButton = AddButton(runPanelRt, "Restart", font,
+                new Vector2(0f, -440f), new Vector2(260f, 58f));
+            runPanelRt.gameObject.SetActive(false);
 
             HUDController hud = canvasGo.AddComponent<HUDController>();
             SetRef(hud, "playerHealth", health);
@@ -1251,14 +1470,47 @@ namespace AdaptiveArena.EditorTools
             SetRef(hud, "enemyHealthText", enemyText);
             SetRef(hud, "hintsText", hintsText);
             SetRef(hud, "telemetryText", telemetryText);
+            SetRef(hud, "waveText", waveText);
+            SetRef(hud, "enemiesText", enemiesText);
+            SetRef(hud, "announcementText", announcementText);
+            SetRef(hud, "deathPanel", deathPanelRt.gameObject);
             SetRef(hud, "deathText", deathText);
+            SetRef(hud, "deathHintText", deathHintText);
+            SetRef(hud, "deathRestartButton", deathRestartButton);
+            SetRef(hud, "runCompletePanel", runPanelRt.gameObject);
+            SetRef(hud, "runCompleteTitleText", runTitleText);
+            SetRef(hud, "runCompleteStatsText", runStatsText);
+            SetRef(hud, "runCompleteRestartButton", runRestartButton);
+
+            return hud;
         }
 
-        private static void BuildGameManager(GameObject player)
+        private static Button AddButton(RectTransform parent, string label, Font font, Vector2 anchoredPosition, Vector2 size)
+        {
+            RectTransform rt = NewUi(label + " Button", parent);
+            SetRect(rt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), anchoredPosition, size);
+
+            Image background = rt.gameObject.AddComponent<Image>();
+            background.color = new Color(0.16f, 0.38f, 0.52f, 0.95f);
+            background.raycastTarget = true;
+
+            Button button = rt.gameObject.AddComponent<Button>();
+            button.targetGraphic = background;
+
+            RectTransform labelRt = NewUi("Label", rt);
+            SetStretch(labelRt, Vector2.zero, Vector2.zero);
+            Text text = AddText(labelRt, label, 24, TextAnchor.MiddleCenter, Color.white, font);
+            text.raycastTarget = false;
+
+            return button;
+        }
+
+        private static void BuildGameManager(GameObject player, WaveManager waveManager)
         {
             GameObject go = CreateEmpty("GameManager", null);
             GameManager manager = go.AddComponent<GameManager>();
             SetRef(manager, "telemetry", player.GetComponent<PlayerTelemetry>());
+            SetRef(manager, "waveManager", waveManager);
         }
 
         // ------------------------------------------------------------------
@@ -1561,6 +1813,11 @@ namespace AdaptiveArena.EditorTools
         private static void SetFloat(Object target, string propertyName, float value)
         {
             SetProp(target, propertyName, p => p.floatValue = value);
+        }
+
+        private static void SetBool(Object target, string propertyName, bool value)
+        {
+            SetProp(target, propertyName, p => p.boolValue = value);
         }
 
         private static void SetString(Object target, string propertyName, string value)

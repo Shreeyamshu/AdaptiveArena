@@ -21,6 +21,7 @@ namespace AdaptiveArena.Enemies
         public float MaxHealth => maxHealth;
         public bool IsAlive => CurrentHealth > 0f;
         public Transform Transform => transform;
+        public float DestroyDelay => destroyDelay;
 
         public event Action<float, float> OnHealthChanged;
         public event Action OnDied;

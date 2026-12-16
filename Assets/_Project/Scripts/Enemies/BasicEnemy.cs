@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.AI;
+using System;
 using AdaptiveArena.AI;
 using AdaptiveArena.Player;
 
@@ -50,6 +51,12 @@ namespace AdaptiveArena.Enemies
         public EnemyHealth Health => health;
         public Transform PlayerTransform { get; private set; }
 
+        /// <summary>Raised after the FSM changes state (animation adapter hook).</summary>
+        public event Action<string> StateChanged;
+
+        /// <summary>Raised when an attack actually damages the player.</summary>
+        public event Action AttackPerformed;
+
         public float DetectionRange => detectionRange;
         public float DisengageRange => disengageRange;
         public float AttackRange => attackRange;
@@ -78,7 +85,13 @@ namespace AdaptiveArena.Enemies
             }
 
             _stateMachine = new EnemyStateMachine(this);
+            _stateMachine.StateChanged += HandleStateChanged;
             _stateMachine.ChangeState(new PatrolState(this));
+        }
+
+        private void HandleStateChanged(string stateName)
+        {
+            StateChanged?.Invoke(stateName);
         }
 
         private void Update()
@@ -194,6 +207,7 @@ namespace AdaptiveArena.Enemies
             if (playerHealth != null)
             {
                 playerHealth.TakeDamage(attackDamage, PlayerTransform.position, Vector3.up, gameObject);
+                AttackPerformed?.Invoke();
             }
 
             return true;

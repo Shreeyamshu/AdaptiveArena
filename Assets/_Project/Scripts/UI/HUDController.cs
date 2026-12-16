@@ -1,17 +1,20 @@
+using System;
 using UnityEngine;
 using UnityEngine.UI;
 using AdaptiveArena.Combat;
 using AdaptiveArena.Data;
 using AdaptiveArena.Enemies;
+using AdaptiveArena.Managers;
 using AdaptiveArena.Player;
 
 namespace AdaptiveArena.UI
 {
     /// <summary>
-    /// Simple Phase 1 HUD: player health bar, equipped weapon name, crosshair,
-    /// control hints and a live telemetry readout (handy for verifying that
-    /// combat statistics are being recorded). Also shows the health of the
-    /// enemy currently under the crosshair when one is in view.
+    /// Phase 2 HUD: player health, equipped weapon, crosshair, telemetry, enemy
+    /// health, wave progress, announcements, intermission countdown, death
+    /// screen and run-complete summary. It only presents state owned by
+    /// <see cref="WaveManager"/>; it never changes run logic itself except by
+    /// forwarding the Restart button.
     /// </summary>
     public class HUDController : MonoBehaviour
     {
@@ -37,14 +40,46 @@ namespace AdaptiveArena.UI
         [SerializeField] private Text enemyHealthText;
         [SerializeField] private float enemyDisplayRange = 60f;
 
+        [Header("Wave UI")]
+        [SerializeField] private WaveManager waveManager;
+        [SerializeField] private Text waveText;
+        [SerializeField] private Text enemiesText;
+        [SerializeField] private Text announcementText;
+
+        [Header("Death UI")]
+        [SerializeField] private GameObject deathPanel;
+        [SerializeField] private Text deathText;
+        [SerializeField] private Text deathHintText;
+        [SerializeField] private Button deathRestartButton;
+
+        [Header("Run Complete UI")]
+        [SerializeField] private GameObject runCompletePanel;
+        [SerializeField] private Text runCompleteTitleText;
+        [SerializeField] private Text runCompleteStatsText;
+        [SerializeField] private Button runCompleteRestartButton;
+
         [Header("Misc UI")]
         [SerializeField] private Text hintsText;
         [SerializeField] private Text telemetryText;
-        [SerializeField] private Text deathText;
+
+        private float _announcementUntil;
+
+        private int _lastWave = -1;
+        private int _lastTotalWaves = -1;
+        private int _lastRemaining = -1;
+        private int _lastIntermissionSeconds = -1;
+        private bool _listenersAdded;
 
         private void OnEnable()
         {
-            if (playerHealth != null)
+            if (waveManager != null)
+            {
+                waveManager.RunStarted += HandleRunStarted;
+                waveManager.Announcement += HandleAnnouncement;
+                waveManager.PlayerDied += HandlePlayerDied;
+                waveManager.RunCompleted += HandleRunCompleted;
+            }
+            else if (playerHealth != null)
             {
                 playerHealth.OnDied += HandlePlayerDied;
             }
@@ -52,7 +87,14 @@ namespace AdaptiveArena.UI
 
         private void OnDisable()
         {
-            if (playerHealth != null)
+            if (waveManager != null)
+            {
+                waveManager.RunStarted -= HandleRunStarted;
+                waveManager.Announcement -= HandleAnnouncement;
+                waveManager.PlayerDied -= HandlePlayerDied;
+                waveManager.RunCompleted -= HandleRunCompleted;
+            }
+            else if (playerHealth != null)
             {
                 playerHealth.OnDied -= HandlePlayerDied;
             }
@@ -60,14 +102,22 @@ namespace AdaptiveArena.UI
 
         private void Start()
         {
-            if (deathText != null) deathText.gameObject.SetActive(false);
+            if (deathPanel != null) deathPanel.SetActive(false);
+            if (runCompletePanel != null) runCompletePanel.SetActive(false);
             if (enemyHealthGroup != null) enemyHealthGroup.SetActive(false);
+
+            AddRestartListeners();
 
             if (hintsText != null)
             {
-                hintsText.text = "WASD Move  |  Mouse Look  |  LMB Attack  |  Wheel / 1-2 Weapon\n" +
-                                 "V Camera  |  Esc Cursor  |  R Reset Stats";
+                hintsText.text = "WASD Move  |  Shift Sprint  |  Mouse Look  |  LMB Attack\n" +
+                                 "Wheel / 1-2 Weapon  |  V Camera  |  Esc Cursor  |  R Restart / Reset Stats";
             }
+        }
+
+        private void OnDestroy()
+        {
+            RemoveRestartListeners();
         }
 
         private void Update()
@@ -76,6 +126,8 @@ namespace AdaptiveArena.UI
             UpdateWeapon();
             UpdateTelemetry();
             UpdateEnemyTarget();
+            UpdateWaveInfo();
+            UpdateAnnouncement();
         }
 
         private void UpdateHealth()
@@ -140,11 +192,172 @@ namespace AdaptiveArena.UI
             enemyHealthGroup.SetActive(false);
         }
 
+        private void UpdateWaveInfo()
+        {
+            if (waveManager == null) return;
+
+            int wave = waveManager.CurrentWaveNumber;
+            int total = waveManager.TotalWaves;
+            int remaining = waveManager.EnemiesRemaining;
+
+            if (waveText != null && (wave != _lastWave || total != _lastTotalWaves))
+            {
+                waveText.text = total > 0 ? $"WAVE {wave} / {total}" : "WAVE -";
+                _lastWave = wave;
+                _lastTotalWaves = total;
+            }
+
+            if (enemiesText != null && remaining != _lastRemaining)
+            {
+                enemiesText.text = $"Enemies: {remaining}";
+                _lastRemaining = remaining;
+            }
+        }
+
+        private void UpdateAnnouncement()
+        {
+            if (announcementText == null) return;
+
+            if (waveManager != null && waveManager.State == WaveManager.RunState.Intermission &&
+                Time.time > _announcementUntil)
+            {
+                int seconds = Mathf.CeilToInt(waveManager.IntermissionRemaining);
+                if (seconds != _lastIntermissionSeconds)
+                {
+                    announcementText.text = "NEXT WAVE IN " + seconds;
+                    announcementText.color = new Color(1f, 0.78f, 0.35f);
+                    _lastIntermissionSeconds = seconds;
+                }
+                return;
+            }
+
+            _lastIntermissionSeconds = -1;
+
+            if (Time.time >= _announcementUntil && !string.IsNullOrEmpty(announcementText.text))
+            {
+                announcementText.text = string.Empty;
+            }
+        }
+
+        private void HandleRunStarted()
+        {
+            if (deathPanel != null) deathPanel.SetActive(false);
+            if (runCompletePanel != null) runCompletePanel.SetActive(false);
+            if (crosshair != null) crosshair.SetActive(true);
+
+            _announcementUntil = 0f;
+            if (announcementText != null) announcementText.text = string.Empty;
+
+            _lastWave = -1;
+            _lastRemaining = -1;
+            _lastIntermissionSeconds = -1;
+        }
+
+        private void HandleAnnouncement(string message, float duration)
+        {
+            if (announcementText == null) return;
+
+            announcementText.text = message;
+            announcementText.color = GetAnnouncementColor(message);
+            _announcementUntil = Time.time + Mathf.Max(0.1f, duration);
+            _lastIntermissionSeconds = -1;
+        }
+
+        private Color GetAnnouncementColor(string message)
+        {
+            if (message != null && message.IndexOf("DIED", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return new Color(0.95f, 0.2f, 0.2f);
+            }
+
+            if (message != null && message.IndexOf("COMPLETE", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return new Color(0.4f, 0.9f, 1f);
+            }
+
+            if (message != null && message.IndexOf("CLEARED", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return new Color(0.4f, 1f, 0.55f);
+            }
+
+            return new Color(1f, 0.82f, 0.4f);
+        }
+
         private void HandlePlayerDied()
         {
-            if (deathText != null) deathText.gameObject.SetActive(true);
+            if (deathPanel != null) deathPanel.SetActive(true);
+            if (runCompletePanel != null) runCompletePanel.SetActive(false);
             if (crosshair != null) crosshair.SetActive(false);
             if (enemyHealthGroup != null) enemyHealthGroup.SetActive(false);
+
+            if (deathText != null) deathText.text = "YOU DIED";
+            if (deathHintText != null) deathHintText.text = "Press R or click Restart";
+
+            _announcementUntil = 0f;
+            if (announcementText != null) announcementText.text = string.Empty;
+        }
+
+        private void HandleRunCompleted(WaveManager.RunSummary summary)
+        {
+            if (runCompletePanel != null) runCompletePanel.SetActive(true);
+            if (deathPanel != null) deathPanel.SetActive(false);
+            if (crosshair != null) crosshair.SetActive(false);
+            if (enemyHealthGroup != null) enemyHealthGroup.SetActive(false);
+
+            if (runCompleteTitleText != null) runCompleteTitleText.text = "RUN COMPLETE";
+
+            if (runCompleteStatsText != null)
+            {
+                runCompleteStatsText.text = FormatSummary(summary);
+            }
+
+            _announcementUntil = 0f;
+            if (announcementText != null) announcementText.text = string.Empty;
+        }
+
+        private string FormatSummary(WaveManager.RunSummary summary)
+        {
+            string time = FormatTime(summary.RunDuration);
+
+            return
+                $"Waves Completed: {summary.WavesCompleted}\n" +
+                $"Enemies Defeated: {summary.EnemiesDefeated}\n" +
+                $"Run Time: {time}\n" +
+                $"Damage Taken: {summary.DamageTaken:0}\n" +
+                $"Ranged: {summary.RangedHits}/{summary.RangedShots} ({summary.RangedAccuracy:P0})\n" +
+                $"Melee: {summary.MeleeHits}/{summary.MeleeAttacks} ({summary.MeleeAccuracy:P0})\n\n" +
+                "Press R or click Restart";
+        }
+
+        private string FormatTime(float seconds)
+        {
+            int total = Mathf.Max(0, Mathf.FloorToInt(seconds));
+            int minutes = total / 60;
+            int remainder = total % 60;
+            return minutes + ":" + remainder.ToString("00");
+        }
+
+        private void AddRestartListeners()
+        {
+            if (_listenersAdded) return;
+            _listenersAdded = true;
+
+            if (deathRestartButton != null) deathRestartButton.onClick.AddListener(HandleRestartClicked);
+            if (runCompleteRestartButton != null) runCompleteRestartButton.onClick.AddListener(HandleRestartClicked);
+        }
+
+        private void RemoveRestartListeners()
+        {
+            if (!_listenersAdded) return;
+            _listenersAdded = false;
+
+            if (deathRestartButton != null) deathRestartButton.onClick.RemoveListener(HandleRestartClicked);
+            if (runCompleteRestartButton != null) runCompleteRestartButton.onClick.RemoveListener(HandleRestartClicked);
+        }
+
+        private void HandleRestartClicked()
+        {
+            if (waveManager != null) waveManager.RestartRun();
         }
     }
 }

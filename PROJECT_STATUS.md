@@ -6,8 +6,9 @@
 >
 > **Update this file at the end of every development phase.**
 >
-> Last updated: **2026-12-13** - Phase 1 and Phase 1.5 complete and re-verified. Phase 2
-> has not started.
+> Last updated: **2026-12-13** - Phase 2 (wave survival + character visuals) implemented and
+> verified on branch `Phase2-Wave-System`. Phase 1 and Phase 1.5 remain the historical
+> baseline (their own tooling is preserved unchanged).
 
 ---
 
@@ -22,11 +23,13 @@ Development is phased:
 
 - **Phase 1 (done):** playable foundation — arena, third-person player, gun + sword,
   telemetry recording, one basic melee enemy with an FSM, prototype side-alcove spawner, HUD.
-- **Phase 2 (not started):** waves/rounds, boss encounter, multi-enemy pressure, round flow.
+- **Phase 2 (done):** configurable 3-5 wave survival run, intermissions, run completion,
+  death/restart, imported low-poly Warrior/Orc character visuals and animation adapters.
 - **Phase 3 (not started):** the adaptive layer that consumes telemetry to change enemy
   composition/behaviour.
 
-Phase 1 intentionally does **not** include a boss, waves, or adaptive AI.
+Phase 2 deliberately excludes boss encounters, adaptive AI, extra enemy varieties,
+save/load, multiplayer and player character modelling.
 
 | Item | Value | Evidence |
 | --- | --- | --- |
@@ -46,18 +49,32 @@ Feature.Development 1.0.1, plus built-in modules.
 
 ## 2. Current phase and completed phases
 
-**Current phase: Phase 1.5 - COMPLETE (2026-12-13). Phase 2 not started.**
+**Current phase: Phase 2 - COMPLETE (2026-12-13), on branch `Phase2-Wave-System`.**
 
 | Phase | Scope | Status |
 | --- | --- | --- |
 | Phase 1 | Arena, player movement/camera/health, gun + sword, telemetry, basic enemy FSM, side-alcove spawner, HUD, editor tooling, verification | **Completed and verified** |
 | Phase 1.5 | Lighting/material pass, CC0 environment assets, prefab wrappers, NavMesh/verification, docs | **Completed and verified** |
-| Phase 2 | Waves/rounds, boss, multi-enemy pressure, round flow/restart | Not started |
+| Phase 2 | 3-5 wave survival, intermission/run completion, death/restart, imported Warrior/Orc visuals, animation adapters, Phase 2 tooling | **Completed and verified** |
 | Phase 3 | Adaptive AI / player-responsive composition using telemetry | Not started |
 
 Phase 1 was delivered as generated content (scene/prefabs/materials/NavMesh produced by an
 editor builder script) plus 20 runtime C# scripts and 3 editor scripts. Phase 1.5 added one
-runtime script and two editor scripts (5 editor scripts total).
+runtime script and two editor scripts. Phase 2 adds five runtime scripts (wave definition,
+wave manager, enemy spawner, player/enemy animation adapters) and four editor scripts
+(`CharacterAssetBuilder`, `Phase2Validator`, `Phase2SmokeTest`, `Phase2Screenshot`).
+
+**Phase 2 summary:** `WaveManager` is the single authority for run state (wave start,
+intermission, completion, player death, restart, RunComplete). `EnemySpawner` owns spawning
+mechanics only: alternating left/right alcove anchors, NavMesh sampling, spawn interval,
+max-active cap, death tracking and safe cleanup. `WaveDefinition` is a serializable class
+(no ScriptableObject assets) stored as `WaveDefinition[]` on `WaveManager`; defaults are
+5 waves and the supported range is 3-5. `ArenaBuilder` captures an existing Inspector wave
+configuration before regenerating the scene and restores it, initialising defaults only when
+missing/empty. The Phase 1 `PrototypeSideGateSpawner` is no longer created (its script is
+preserved unchanged as historical reference), so exactly one spawning system exists.
+Wave 1 uses 3 enemies / 1.4 s / max 2 active / 5 s intermission, rising to Wave 5 with
+12 enemies / 0.8 s / max 6 active.
 
 Post-Phase-1 refinements (still Phase 1 scope): mouse-wheel weapon switching, `V`
 first/third-person camera toggle (third-person remains the default), arena expanded to
@@ -104,11 +121,13 @@ screenshots captured (overview, centre, gate, west, east).
 | Enemy controller | Shared enemy data/actions: detection, LOS raycast, move/stop/face, attack cooldown, owns FSM | `BasicEnemy` |
 | Enemy FSM | Patrol → Chase → Attack → ReturnToPatrol | `EnemyStateMachine`, `IEnemyState`, state classes |
 | Navigation | Baked NavMesh; agents move around arena obstacles | `NavMeshSurface` (package) + `ArenaNavMesh.asset` |
-| Prototype spawning | One enemy at each recessed side alcove, snapped to NavMesh, shared patrol waypoints | `PrototypeSideGateSpawner` |
-| HUD | Health bar, weapon label, crosshair, hints, live telemetry, enemy health, death text | `HUDController` |
-| Game manager | `R` resets telemetry; hook for future round manager | `GameManager` |
-| Arena generation | Builds the whole scene/prefabs/materials/NavMesh deterministically | `ArenaBuilder` (editor) |
-| Verification | Static scene/config checks + automated Play Mode smoke test | `Phase1Validator`, `PlayModeSmokeTest` (editor) |
+| Wave spawning | Alternating side-alcove spawns, interval, max-active cap, death tracking, cleanup; no second spawner | `EnemySpawner` |
+| Wave/run state | Wave definitions, start/intermission/completion/RunComplete, player death, restart, run summary, events | `WaveManager`, `WaveDefinition` |
+| Character visuals | Imported Warrior player and Orc enemy, hand attachment, animation adapters, weapons hidden/shown per equip | `CharacterAssetBuilder`, `PlayerAnimationAdapter`, `EnemyAnimationAdapter` |
+| HUD | Health, weapon, crosshair, telemetry, enemy health, wave counter, enemies remaining, announcements, intermission countdown, death screen, RunComplete stats, restart buttons | `HUDController` |
+| Game manager | Contextual `R` (restart on death/RunComplete, otherwise telemetry reset); forwards to `WaveManager` | `GameManager` |
+| Arena generation | Builds the whole scene/prefabs/materials/NavMesh/character wiring deterministically; preserves wave config across rebuilds | `ArenaBuilder` (editor) |
+| Verification | Phase 2 static checks + automated Play Mode wave/restart test; Phase 1 tooling kept unchanged as historical gates | `Phase2Validator`, `Phase2SmokeTest` (editor) |
 
 ---
 
@@ -117,42 +136,50 @@ screenshots captured (overview, centre, gate, west, east).
 ### Scenes / prefabs / data
 | Asset | Path | Notes |
 | --- | --- | --- |
-| Arena scene | `Assets/_Project/Scenes/Arena.unity` | Text YAML; **462 GameObjects**, 24 MonoBehaviours; enabled in Build Settings |
+| Arena scene | `Assets/_Project/Scenes/Arena.unity` | Text YAML; **474 GameObjects**, 40 MonoBehaviours; enabled in Build Settings |
 | Baked NavMesh | `Assets/_Project/Data/ArenaNavMesh.asset` | GUID `1a5d7bc2ef1bd2c429974be21cb55582`; referenced by scene `NavMeshSurface` |
-| Enemy prefab | `Assets/_Project/Prefabs/Enemies/BasicEnemy.prefab` | NavMeshAgent + CapsuleCollider + EnemyHealth + BasicEnemy + visuals; layer 9 |
+| Enemy prefab | `Assets/_Project/Prefabs/Enemies/BasicEnemy.prefab` | NavMeshAgent + CapsuleCollider + EnemyHealth + BasicEnemy + EnemyAnimationAdapter + nested EnemyVisual; layer 9 |
 | Player prefab (copy) | `Assets/_Project/Prefabs/Player/Player.prefab` | Organisational build-time copy. Scene uses the scene instance; prefab camera refs are null |
+| Character visuals | `Assets/_Project/Prefabs/Characters/PlayerVisual.prefab`, `EnemyVisual.prefab` | Warrior and Orc visual roots (`PlayerBody`, `EnemyBody`) with Animator, normalised to 1.9 m / 2.0 m |
+| Animator controllers | `Assets/_Project/Animations/Player/Player.controller`, `Animations/Enemy/Enemy.controller` | Locomotion blend tree + attack triggers + death bool; root motion disabled |
+| Character source subset | `Assets/ThirdParty/Quaternius/RPGCharacters/`, `UltimateMonsters/` | Selected Warrior + Orc FBX/textures/Licence only (not the full packs) |
 | Environment kit | `Assets/_Project/Data/EnvironmentKit.asset` | 560 prefab references across 10 categories; rebuild input for `ArenaBuilder` (edit-time only) |
 | Wrapper prefabs | `Assets/_Project/Prefabs/Environment/` | 559 identity-wrapper prefabs (2.4 MB) generated by `EnvironmentAssetBuilder`; required to rebuild, not referenced by the scene at runtime |
 | CC0 source kits | `Assets/ThirdParty/Kenney/`, `Assets/ThirdParty/Quaternius/` | 1,514 files (33.4 MB); per-kit `License.txt`; not referenced at runtime |
 | Source archives | `AdaptiveArenaAssets/` | Local downloads, excluded from Git; see `THIRD_PARTY_ASSETS.md` |
 
-### Materials (16: 15 Standard + 1 procedural skybox)
+### Materials (19: 18 Standard + 1 procedural skybox)
 `Assets/_Project/Materials/`:
 `M_Arena_Gate.mat`, `M_Arena_GlowCool.mat`, `M_Arena_GlowWarm.mat`, `M_Arena_Ground.mat`,
 `M_Arena_MossStone.mat`, `M_Arena_Stone.mat`, `M_Arena_Wall.mat`, `M_Enemy.mat`,
 `M_Gun.mat`, `M_Player.mat`, `M_Rock.mat`, `M_RuinTower.mat`, `M_Sword.mat`,
-`M_TreeBark.mat`, `M_TreeLeaves.mat`, `M_Sky_Twilight.mat`.
+`M_TreeBark.mat`, `M_TreeLeaves.mat`, `M_Sky_Twilight.mat`,
+`M_Warrior.mat`, `M_WarriorSword.mat`, `M_Orc.mat`.
 
-### Runtime scripts (21) — `Assets/_Project/Scripts/`
+### Runtime scripts (26) — `Assets/_Project/Scripts/`
 | Folder | Files |
 | --- | --- |
-| `Player/` | `PlayerMotor.cs`, `ThirdPersonCamera.cs`, `PlayerHealth.cs` |
+| `Player/` | `PlayerMotor.cs`, `ThirdPersonCamera.cs`, `PlayerHealth.cs`, `PlayerAnimationAdapter.cs` |
 | `Combat/` | `IDamageable.cs`, `WeaponBase.cs`, `RangedWeapon.cs`, `MeleeWeapon.cs`, `WeaponSwitcher.cs` |
-| `Enemies/` | `EnemyHealth.cs`, `BasicEnemy.cs` |
+| `Enemies/` | `EnemyHealth.cs`, `BasicEnemy.cs`, `EnemySpawner.cs`, `EnemyAnimationAdapter.cs` |
 | `AI/` | `IEnemyState.cs`, `EnemyStateMachine.cs`, `PatrolState.cs`, `ChaseState.cs`, `AttackState.cs`, `ReturnToPatrolState.cs` |
-| `Environment/` | `PrototypeSideGateSpawner.cs` |
+| `Environment/` | `PrototypeSideGateSpawner.cs` (preserved reference; no longer instantiated) |
 | `UI/` | `HUDController.cs` |
-| `Data/` | `PlayerTelemetry.cs`, `EnvironmentKit.cs` |
-| `Managers/` | `GameManager.cs` |
+| `Data/` | `PlayerTelemetry.cs`, `EnvironmentKit.cs`, `WaveDefinition.cs` |
+| `Managers/` | `GameManager.cs`, `WaveManager.cs` |
 
-### Editor scripts (5) — `Assets/_Project/Editor/`
+### Editor scripts (9) — `Assets/_Project/Editor/`
 | File | Purpose |
 | --- | --- |
-| `ArenaBuilder.cs` | Generates scene, prefabs, materials and NavMesh. Menu + batch entry points |
-| `Phase1Validator.cs` | Static validation of layers, objects, components, anchors, prefab, build settings, NavMesh coverage |
-| `PlayModeSmokeTest.cs` | Automated Play Mode smoke test (spawns, NavMesh, FSM, weapons + wheel cycle, camera toggle, telemetry, damage, exceptions) |
+| `ArenaBuilder.cs` | Generates scene, prefabs, materials, NavMesh and Phase 2 wiring; preserves Inspector wave config; menu + batch entry points |
+| `Phase1Validator.cs` | Phase 1 historical static validation (kept unchanged; run against the Phase 1.5 commit) |
+| `PlayModeSmokeTest.cs` | Phase 1 historical smoke test (expects exactly 2 prototype enemies; kept unchanged) |
 | `EnvironmentAssetBuilder.cs` | Imports/normalises the CC0 kits, generates wrapper prefabs, rebuilds `EnvironmentKit.asset`; batch entry `BuildBatch` |
-| `Phase1_5Screenshot.cs` | Captures the five review screenshots into the temp folder (overview, centre, gate, west, east) |
+| `Phase1_5Screenshot.cs` | Captures the five Phase 1.5 review screenshots |
+| `CharacterAssetBuilder.cs` | Configures selected FBX imports, builds character materials, Animator Controllers and visual prefabs |
+| `Phase2Validator.cs` | Static Phase 2 checks (wave systems, references, HUD, character visuals, 3/4/5-wave configs) |
+| `Phase2SmokeTest.cs` | Play Mode Phase 2 run: spawn/cap/intermission/RunComplete/restart/death, 3/4/5 waves, exceptions |
+| `Phase2Screenshot.cs` | Captures player/enemy review screenshots |
 
 ### Settings touched by Phase 1
 | File | Change |
@@ -175,6 +202,7 @@ screenshots captured (overview, centre, gate, west, east).
 ```
 Input (legacy)
  ├─ WASD ─────────────▶ PlayerMotor.Update (CharacterController.Move, gravity)
+ │  Left Shift ───────▶ sprint (walk 4 / sprint 6 m/s)
  │                         └─ PlayerTelemetry.AddMovingTime
   ├─ Mouse X/Y ────────▶ ThirdPersonCamera.Update (orbit) → LateUpdate (position + SphereCast)
   ├─ V ────────────────▶ ThirdPersonCamera.ToggleMode (first <-> third person)
@@ -182,7 +210,8 @@ Input (legacy)
   ├─ Mouse Wheel ──────▶ WeaponSwitcher.Update → CycleWeapon (Gun <-> Sword)
   ├─ LMB ──────────────▶ WeaponSwitcher.Update → CurrentWeapon.TryUse(telemetry)
   ├─ Esc / LMB ────────▶ ThirdPersonCamera cursor lock
-  └─ R ────────────────▶ GameManager.Update → PlayerTelemetry.ResetStats()
+  └─ R ────────────────▶ GameManager.Update → WaveManager.RestartRun() when dead/complete,
+                         else PlayerTelemetry.ResetStats()
 ```
 
 ### Damage path
@@ -205,10 +234,10 @@ Weapons record telemetry: `RecordRangedShot/Hit`, `RecordMeleeAttack/Hit` (+ hit
 
 ### Enemy and NavMesh
 ```
-PrototypeSideGateSpawner.Start
-  ├─ Instantiate(BasicEnemy prefab) at Left/Right anchor
-  ├─ NavMesh.SamplePosition + agent.Warp (guarantees on-mesh start)
-  └─ BasicEnemy.SetPatrolWaypoints(shared 8 waypoints)
+WaveManager.StartRun → ValidateWaves → StartWave(0)
+  └─ EnemySpawner.BeginWave(wave): spawns enemyCount at interval (max-active cap),
+       alternating Left/Right anchors, NavMesh.SamplePosition + agent.Warp,
+       BasicEnemy.SetPatrolWaypoints(shared 8 waypoints), subscribes EnemyHealth.OnDied
 
 BasicEnemy.Start → FindPlayer (tag "Player") → new EnemyStateMachine → PatrolState
 BasicEnemy.Update → FSM.Tick()
@@ -220,6 +249,11 @@ Attack  : stop, face player, TryAttackPlayer (10 dmg, 1.2 s cooldown, LOS requir
           > attackRange*1.15 OR no LOS → Chase; > 18 m → ReturnToPatrol
 Return  : move to nearest waypoint (2 m/s); player seen → Chase; reached → Patrol
 ```
+
+Wave completion: `WaveManager` waits until `spawner.PendingCount == 0` **and**
+`spawner.ActiveCount == 0`; then non-final waves enter `Intermission` (auto next wave) and the
+final wave enters `RunComplete`. Player death stops the run and clears active enemies.
+`PrototypeSideGateSpawner.cs` remains in the repository unchanged but is not in the scene.
 LOS is a ray from the enemy eye to the player, masked to **Environment**, so walls block
 aggro and attacks. The FSM is data-driven through `BasicEnemy` properties; states contain
 no Inspector tuning.
@@ -229,9 +263,29 @@ no Inspector tuning.
   distance) and `PlayerHealth` (damage taken, health snapshot). It is **read-only** to
   other systems.
 - `HUDController.Update` reads health, equipped weapon name and telemetry each frame, and
-  raycasts from the camera to show the health of the enemy under the crosshair.
-- `GameManager` holds a telemetry reference and resets it on `R`. It is the intended seam
-  for a future round manager.
+  raycasts from the camera to show the health of the enemy under the crosshair. It also
+  renders the wave counter/total, enemies remaining, wave/intermission announcements, the
+  intermission countdown, the death screen and the RunComplete panel (wave + defeated
+  counts) with their restart buttons.
+- `GameManager` exposes a contextual `R` action: while dead or after RunComplete it asks
+  `WaveManager` to restart the run; otherwise it resets telemetry. It does not own wave
+  state.
+- `WaveManager` is the single owner of run state (`NotStarted`, `WaveInProgress`,
+  `Intermission`, `RunComplete`, `PlayerDead`), wave index, intermission timing, run
+  summary and restart. `EnemySpawner` only spawns/moves enemies and reports deaths via
+  `EnemyHealth.OnDied`; it never starts or ends waves.
+
+### Wave flow
+- `WaveManager.StartRun()` validates the configured `WaveDefinition[]` (3-5 entries), resets
+  counters, telemetry and player position/health, then starts Wave 1.
+- A wave spawns its `enemyCount` through `EnemySpawner` (interval + max-active cap). The wave
+  only completes once every enemy has been spawned **and** `EnemiesAlive == 0`; each death
+  is registered exactly once through `EnemyHealth.OnDied`.
+- A non-final wave enters `Intermission` for `intermissionSeconds`, shows a countdown, then
+  auto-starts the next wave. The final wave ends in `RunComplete` with a summary panel.
+- Player death stops the run, clears active enemies, shows the death screen and offers a
+  restart. Restart resets health, position, telemetry, counters and weapons without a scene
+  reload.
 
 ---
 
@@ -282,62 +336,61 @@ $logs    = "C:\Users\user\AppData\Local\Temp\opencode"
   -executeMethod AdaptiveArena.EditorTools.ArenaBuilder.BuildArenaBatch `
   -logFile "$logs\unity_build.log"
 
-# Static validation
+# Build the Phase 2 character visuals (imports, controllers, prefabs)
 & $unity -batchmode -nographics -quit -projectPath $project `
-  -executeMethod AdaptiveArena.EditorTools.Phase1Validator.ValidateBatch `
-  -logFile "$logs\unity_validate.log"
+  -executeMethod AdaptiveArena.EditorTools.CharacterAssetBuilder.BuildBatch `
+  -logFile "$logs\unity_characters.log"
 
-# Play Mode smoke test
+# Static validation (Phase 2 gate)
+& $unity -batchmode -nographics -quit -projectPath $project `
+  -executeMethod AdaptiveArena.EditorTools.Phase2Validator.ValidateBatch `
+  -logFile "$logs\unity_p2_validate.log"
+
+# Play Mode smoke test (Phase 2 gate)
 & $unity -batchmode -nographics -projectPath $project `
-  -executeMethod AdaptiveArena.EditorTools.PlayModeSmokeTest.RunBatch `
-  -logFile "$logs\unity_smoke.log"
+  -executeMethod AdaptiveArena.EditorTools.Phase2SmokeTest.RunBatch `
+  -logFile "$logs\unity_p2_smoke.log"
 ```
-Editor menu equivalents: **Adaptive Arena → Build Phase 1 Arena Scene**,
-**Adaptive Arena → Validate Phase 1 Scene**, **Adaptive Arena → Run Play Mode Smoke Test**.
+Editor menu equivalents: **Adaptive Arena → Build Phase 1 Arena Scene** (rebuilds the
+scene, now with Phase 2 systems), **Adaptive Arena → Build Phase 2 Character Assets**,
+**Adaptive Arena → Validate Phase 2 Scene**, **Adaptive Arena → Run Phase 2 Smoke
+Test**. The Phase 1 `Phase1Validator`/`PlayModeSmokeTest` are preserved unchanged as
+historical gates; they intentionally fail against Phase 2 (they assert the removed
+`PrototypeSideGateSpawner` and "exactly 2 enemies").
 
-### Actual results (closeout re-run 2026-12-13, exit code 0)
-Evidence logs: `C:\Users\user\AppData\Local\Temp\opencode\unity_phase15_closeout_validate.log`
-and `unity_phase15_closeout_smoke.log`. The last arena regeneration is recorded in
-`unity_phase15_final_envbuild.log` and `unity_phase15_final_build.log` (2026-12-12).
+### Actual results (Phase 2 closeout, 2026-12-13)
+Evidence logs: `C:\Users\user\AppData\Local\Temp\opencode\unity_p2_validate2.log`,
+`unity_p2_smoke3.log`, `unity_p2_build6.log`, `unity_p2_char6.log` and the review captures
+in `phase2_shots\`.
 
 | Check | Result |
 | --- | --- |
-| Compile during batch runs | **0 errors, 0 warnings** (`error CS` = 0, `warning CS` = 0) |
-| Static validator | **44/44 PASS, 0 FAIL**, marker `VALIDATION_PASS`, `RESULT: PASS` |
-| Play Mode smoke test | **19/19 PASS, 0 FAIL**, marker `SMOKE_PASS`, `RESULT: PASS` |
-| Scene build (last builder run) | marker `ARENA_BUILD_SUCCESS` (2026-12-12 16:56) |
+| Compile during batch runs | **0 errors** (`error CS` = 0) |
+| Static validator | **63/63 PASS**, marker `PHASE2_VALIDATION_PASS` (wave systems, references, HUD, 3/4/5-wave configs, character visuals) |
+| Play Mode smoke test | **34 PASS / 0 FAIL**, marker `PHASE2_SMOKE_PASS`, **0 runtime exceptions/errors** |
+| Scene build | marker `ARENA_BUILD_SUCCESS` (WaveManager + EnemySpawner present, no PrototypeSpawner) |
+| Character build | marker `CHARACTER_BUILD_SUCCESS` (Player.controller, Enemy.controller, PlayerVisual/EnemyVisual prefabs) |
 
-> A 2026-12-12 17:08 smoke attempt produced no assertions: Unity aborted with
-> `Multiple Unity instances cannot open the same project`. That run is not evidence; the
-> valid result is the 2026-12-13 closeout run above.
-
-Validator covered: layer existence; scene opens; Player/Camera/Spawner/HUD/GameManager
-present; player components (CharacterController, PlayerMotor, PlayerHealth,
-PlayerTelemetry, WeaponSwitcher), tag and layer; camera target; spawner/HUD/manager
-components; anchor positions exact (including the new `(0,0,−26)`, `(0,0,28)`,
-`(±33,0,0)`); enemy prefab (NavMeshAgent, EnemyHealth, BasicEnemy, Collider, Enemy layer);
-scene in Build Settings; NavMesh asset present; NavMesh coverage at centre, player spawn,
-both recessed alcoves and boss anchor.
-
-Smoke test confirmed: exactly **2 enemies** spawn and are **on the NavMesh**; FSM
-initialised in **Patrol**; Player and telemetry present; gun and sword equip, attack and
-record telemetry; `V` camera toggle changes view and toggles back; `CycleWeapon` changes
-the equipped weapon (mouse-wheel path); enemy health decreases when damaged; **0 runtime
-exceptions/errors**.
+Smoke test confirmed: 3-wave run spawns within the max-active cap, HUD present, animation
+adapters active with driven Animators, `Select(0)/(1)` equips Gun/Sword, intermission
+occurs, RunComplete reports 3 waves / 3 defeated enemies with no enemies left; restart
+returns to Wave 1 with full health, spawn position and reset telemetry; 4- and 5-wave
+configurations run; player death stops the run, clears enemies and allows restart.
+Phase 1 evidence remains at commit `1b62705`: validator 44/44, smoke 19/19.
 
 > Note: the Play Mode smoke command must **omit** `-quit`; `-quit` terminates the editor
 > before play mode ticks. The test exits itself via `EditorApplication.Exit` after assertions.
 
 ### Manual play check (recommended after changes)
-1. Open `Arena.unity`, press Play; confirm two enemies patrolling.
-2. WASD move, mouse orbit; camera should not clip through walls.
-3. `1` + LMB fires the gun (tracer, Ranged stats increase).
-4. `2` + LMB swings the sword (Melee stats increase; hits within ~2.2 m).
-5. Mouse wheel cycles Gun ↔ Sword.
-6. `V` toggles first/third person; confirm third-person is the default and toggling back
-   restores the player body.
-7. Enter enemy detection; observe Patrol → Chase → Attack and health loss.
-8. `R` resets telemetry; verify death state by letting the player die.
+1. Open `Arena.unity`, press Play; confirm the Warrior model is visible and Wave 1 starts.
+2. WASD move, mouse orbit; Left Shift sprints and the run animation blends in.
+3. `1` + LMB fires the gun (tracer, Ranged stats increase); the gun is held at the hand.
+4. `2` + LMB swings the sword (Melee stats increase); the model sword appears with it.
+5. Mouse wheel cycles Gun ↔ Sword and the held/attached weapons swap correctly.
+6. Clear Waves 1-5; confirm intermission countdown, announcements and the RunComplete panel.
+7. Die intentionally; confirm the death screen and that Restart/`R` resets without reload.
+8. Watch enemy idle/walk/run/attack/death animations and confirm no imported colliders block
+   movement.
 
 > Scope of evidence: verification is automated/headless (batch compile, static checks,
 > Play Mode smoke test) plus a documented manual checklist. Extended human playtesting of
@@ -347,28 +400,33 @@ exceptions/errors**.
 
 ## 8. Known limitations / unresolved / not implemented
 
-**Deliberately out of scope for Phase 1**
-- No wave/round manager, no wave progression, no spawning budget.
-- No boss (the `BossSpawnPoint` anchor is reserved but unused).
+**Deliberately out of scope for Phase 2**
+- No boss encounter or boss wave (`BossSpawnPoint` remains reserved but unused).
 - No adaptive/player-responsive AI; telemetry is recorded but not consumed.
-- No scoring, no save/progression system.
+- No additional enemy varieties beyond the single Orc melee enemy.
+- No scoring/persistence/save-load, no multiplayer, no player modelling beyond the approved
+  Quaternius Warrior.
 
 **Current implementation limitations**
-- Environment visuals: CC0 props from Quaternius/Kenney are imported and placed via 559
-  wrapper prefabs; the player, enemy, gun and sword are still built-in primitives with flat
-  Standard materials. No character rigs, animations or audio.
+- Character visuals use one approved CC0 Warrior (player) and one Orc (enemy). Only those
+  files are imported; the packs are not fully imported. The hand-held gun/sword are still
+  simple primitives attached to the `Weapon.R` grip (the model's own sword is shown only
+  while the sword is equipped).
+- The Ultimate Monsters `License.txt` is labelled "Ultimate Platformer Pack" but the grant
+  is CC0; provenance is recorded in `THIRD_PARTY_ASSETS.md`.
 - No audio: `AudioSource`/`fireClip` fields exist but are unassigned.
-- Player death disables movement/weapons but does **not** restart or reload the scene.
-- Enemy is melee-only and uses a simple FSM; no ranged enemies, no crowd avoidance
-  tuning beyond default NavMeshAgent behaviour, no object pooling.
+- Enemy is melee-only and uses the existing simple FSM; no ranged enemies, no crowd
+  avoidance tuning beyond default NavMeshAgent behaviour, no object pooling (not needed at
+  the current wave sizes; add only if profiling requires it).
+- Wave config is Inspector-editable `WaveDefinition[]` with a supported 3-5 range; there is
+  no authoring UI beyond Unity's inspector.
 - NavMesh is static (baked); no dynamic obstacles/NavMesh links.
 - `Player.prefab` is an organisational copy with null camera references; the playable
   player is the scene instance. Do not expect the prefab alone to run.
 - Generated assets are overwritten by `ArenaBuilder`; manual edits to generated files are
-  lost on rebuild unless the builder is updated.
+  lost on rebuild unless the builder is updated. Character visuals are generated by
+  `CharacterAssetBuilder` and can be regenerated the same way.
 - Verification is headless smoke-level; no unit tests and no long-duration stress test.
-- Git repository is initialised on branch `Phase1.5-Environment-Polish`; `Library/`,
-  `Temp/`, `Logs/`, `UserSettings/` and local source archives are ignored.
 
 ---
 
@@ -398,71 +456,71 @@ exceptions/errors**.
    `PlayerHealth` write telemetry; everything else treats it as read-only. Do **not** make
    Phase 1 enemies consume telemetry — adaptive consumption belongs to Phase 3 and should
    be introduced deliberately.
-10. **Keep spawners explicit and data-driven.** Phase 1 spawner intentionally spawns one
-    enemy per recessed side alcove and leaves the north/boss anchor unused. Preserve that
-    separation when adding waves.
+10. **Keep one spawning system.** `EnemySpawner` spawns; `WaveManager` decides *when* and
+    *how many*. `PrototypeSideGateSpawner.cs` is preserved unchanged as historical reference
+    only and must **not** be re-added to the generated scene. Spawn logic stays data-driven
+    from `WaveDefinition`.
 11. **Keep scene wiring private + serialized.** Fields are `[SerializeField] private` and
     are wired by `ArenaBuilder` via `SerializedObject`; do not switch to public fields as a
     shortcut.
 12. **Preserve namespaces/folder mapping** (`AdaptiveArena.Player`, `.Combat`, `.Enemies`,
     `.AI`, `.Environment`, `.UI`, `.Data`, `.Managers`, editor `AdaptiveArena.EditorTools`)
     and one public class per file matching the filename.
-13. **Keep the verification tools working.** After changes, update `Phase1Validator`
-    and `PlayModeSmokeTest` so the batch checks still describe the expected state, and run
-    them before declaring a phase complete.
-14. **Do not claim gameplay verification you have not performed.** Batch/static/smoke
+13. **Keep the Phase 2 gate working.** `Phase2Validator` + `Phase2SmokeTest` are the current
+    acceptance gate; keep them describing the expected state and run both before declaring
+    work complete. `Phase1Validator`/`PlayModeSmokeTest` stay unchanged as historical gates
+    (they assert the removed prototype spawner and exactly 2 enemies, so they will fail on
+    Phase 2 by design).
+14. **`WaveDefinition` stays a serializable class** stored as `WaveDefinition[]` on
+    `WaveManager` (not a ScriptableObject asset). Defaults apply only when the array is
+    missing/empty; `ArenaBuilder` must never overwrite an Inspector-authored wave config.
+15. **Keep root motion disabled** on both character Animators and keep gameplay movement on
+    `CharacterController` (player) / `NavMeshAgent` (enemy). Animation adapters read state
+    and drive parameters; they must not move the root.
+16. **Do not add imported colliders to character visuals.** `CharacterAssetBuilder` strips
+    them; damage/collision uses the existing root `CapsuleCollider`s on the gameplay layers.
+17. **Do not claim gameplay verification you have not performed.** Batch/static/smoke
     results are not a substitute for human playtesting; state what was actually tested.
 
 ---
 
-## 10. Detailed next steps for Phase 2 (proposed, per README roadmap)
+## 10. Next steps (Phase 3 - adaptive AI, not started)
 
-Phase 2 should turn the foundation into a round-based encounter while keeping the adaptive
-layer for Phase 3.
+Phase 2 is complete. Phase 3 is the point where telemetry may finally drive behaviour; the
+Phase 2 code deliberately keeps telemetry read-only and the enemy FSM fixed.
 
-### 2.1 Wave / round manager
-- Add `WaveManager` (new `Scripts/Managers/WaveManager.cs`) owning round state:
-  `Preparation → Spawning → Combat → Cleared → NextRound`.
-- Define rounds as data (e.g., `ScriptableObject` `WaveDefinition` with enemy count,
-  composition, spawn interval, side(s)).
-- Spawn from `MinionSpawnPoint_Left/Right`; keep `BossSpawnPoint` for the boss round.
-- Track alive enemies via `EnemyHealth.OnDied`; start the next round when the count hits 0.
-- Add an intermission timer and HUD wave/round counter.
+### 3.1 Playstyle profile
+- Add a `PlaystyleProfile`/aggregator that consumes `PlayerTelemetry` (weapon preference,
+  accuracy, engagement distance, damage taken, movement) and produces stable, smoothed
+  signals. Keep it a pure read-side component in `Scripts/Data` or a new `Adaptive` folder.
+- Do not let Phase 2 `BasicEnemy`/states read telemetry directly; route adaptation through
+  an explicit interface.
 
-### 2.2 Enemy variety (still FSM-based)
-- Add at least one ranged enemy and one fast/aggressive enemy, reusing `BasicEnemy` /
-  `EnemyHealth` / FSM patterns. Prefer prefab + data variants over new controllers.
-- Introduce `ScriptableObject` enemy definitions for health/speed/damage ranges.
-- Ensure every variant is baked into the NavMesh-valid spawn anchors and has a prefab.
+### 3.2 Adaptive composition
+- Bias `WaveDefinition` composition (or spawn mix) from the profile: e.g., more melee when
+  the player favours ranged, pressure/flankers when the player is passive.
+- Keep `WaveManager` authoritative for run state; composition remains data-driven.
 
-### 2.3 Boss encounter
-- Implement a boss prefab at `BossSpawnPoint` with a phase-based FSM (e.g., approach →
-  slam → summon minions → enrage) and a dedicated boss health bar in the HUD.
-- Keep boss logic separate from `BasicEnemy`; reuse `IDamageable`/`EnemyHealth`.
-- Gate the boss round behind the wave manager.
+### 3.3 Adaptive enemy behaviour
+- Add FSM parameters/thresholds influenced by the profile (aggression, preferred range,
+  dodge/flank tendency) as new states or tunables, not by rewriting `BasicEnemy` into a
+  monolith.
 
-### 2.4 Round flow and restart
-- On player death: show round summary and restart the round (reload state, not necessarily
-  the scene). `PlayerHealth.ResetHealth()` already exists.
-- Clear spawned enemies between rounds (pool or destroy).
-- Reset telemetry at round start; keep telemetry recording for Phase 3.
+### 3.4 Enemy variety and boss (optional, still FSM-based)
+- Add ranged/fast variants reusing `BasicEnemy`/`EnemyHealth`/FSM patterns.
+- Optional boss at `BossSpawnPoint` with a dedicated controller/health bar, gated by
+  `WaveManager`.
 
-### 2.5 Performance and feedback
-- Add object pooling for enemy spawns.
+### 3.5 Feedback and performance
 - Add hit VFX and audio hooks (fields already exist on `RangedWeapon`).
-- Consider dynamic NavMesh obstacles only if the design requires them; currently static.
+- Add object pooling only if profiling at the largest wave size shows it is needed.
+- Consider dynamic NavMesh obstacles only if the design requires them.
 
-### 2.6 Verification additions
-- Extend `Phase1Validator` (or add `Phase2Validator`) to check WaveManager, boss prefab,
-  anchors, and Build Settings.
-- Extend `PlayModeSmokeTest` (or add a Phase 2 test) to simulate a round: spawn wave,
-  kill all enemies, advance round, verify boss spawn, verify restart on player death.
-- Re-run builder → validator → smoke test and record results here.
+### 3.6 Verification additions
+- Add a `Phase3Validator`/smoke test (do not modify the Phase 1 tools): check profile
+  signals change with behaviour, composition responds, and no telemetry write path leaks.
+- Re-run builder → validator → smoke test and record evidence here.
 
-### 2.7 Phase 3 preparation (do not implement yet)
-- Keep `PlayerTelemetry` recording and read-only.
-- Design the telemetry → adaptation interface (e.g., a future `PlaystyleProfile`) but do
-  not let Phase 2 enemies read it; adaptive consumption is a Phase 3 decision.
 
 ---
 
@@ -484,5 +542,15 @@ layer for Phase 3.
 - Phase 1.5 closeout re-run: **2026-12-13**, Unity 2022.3.58f1, batch mode.
   - `unity_phase15_closeout_validate.log`: `44` PASS, `0` FAIL, `VALIDATION_PASS` (09:07).
   - `unity_phase15_closeout_smoke.log`: `19` PASS, `0` FAIL, `SMOKE_PASS` (09:08).
+- Phase 2 runs: **2026-12-13**, Unity 2022.3.58f1, batch mode, branch
+  `Phase2-Wave-System`.
+  - `unity_p2_build6.log`: marker `ARENA_BUILD_SUCCESS` (WaveManager + EnemySpawner, no
+    PrototypeSpawner).
+  - `unity_p2_char6.log`: marker `CHARACTER_BUILD_SUCCESS` (controllers + visual prefabs).
+  - `unity_p2_validate2.log`: marker `PHASE2_VALIDATION_PASS`, `63` `[PASS]`, `0` `[FAIL]`.
+  - `unity_p2_smoke3.log`: marker `PHASE2_SMOKE_PASS`, `34` `[PASS]`, `0` `[FAIL]`, `0` runtime
+    exceptions/errors (3/4/5-wave runs, intermission, RunComplete, restart, player death).
+- Phase 2 review captures: `C:\Users\user\AppData\Local\Temp\opencode\phase2_shots\`
+  (`player_front.png`, `player_side.png`, `enemy_front.png`).
 - Log directory: `C:\Users\user\AppData\Local\Temp\opencode\` (temporary; re-run the
   commands in §7 to regenerate if missing).

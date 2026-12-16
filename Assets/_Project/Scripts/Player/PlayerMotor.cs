@@ -18,16 +18,23 @@ namespace AdaptiveArena.Player
         [SerializeField] private PlayerTelemetry telemetry;
 
         [Header("Movement")]
-        [SerializeField] private float moveSpeed = 6f;
+        [SerializeField] private float walkSpeed = 4f;
+        [SerializeField] private float runSpeed = 6f;
+        [SerializeField] private KeyCode sprintKey = KeyCode.LeftShift;
         [SerializeField] private float turnSmoothTime = 0.08f;
         [SerializeField] private float gravity = -20f;
 
         private float _verticalVelocity;
         private float _turnSmoothVelocity;
         private bool _inputEnabled = true;
+        private float _currentPlanarSpeed;
 
         public bool IsMoving { get; private set; }
         public bool InputEnabled => _inputEnabled;
+        public bool IsSprinting { get; private set; }
+        public float CurrentPlanarSpeed => _currentPlanarSpeed;
+        public float WalkSpeed => walkSpeed;
+        public float RunSpeed => runSpeed;
 
         private void Awake()
         {
@@ -42,6 +49,8 @@ namespace AdaptiveArena.Player
             if (!_inputEnabled)
             {
                 IsMoving = false;
+                IsSprinting = false;
+                _currentPlanarSpeed = 0f;
                 ApplyGravity(Vector3.zero);
                 return;
             }
@@ -52,6 +61,9 @@ namespace AdaptiveArena.Player
             Vector3 direction = BuildMoveDirection(horizontal, vertical);
 
             IsMoving = direction.sqrMagnitude > 0.0001f;
+            IsSprinting = IsMoving && Input.GetKey(sprintKey);
+            _currentPlanarSpeed = IsMoving ? (IsSprinting ? runSpeed : walkSpeed) : 0f;
+
             if (IsMoving)
             {
                 FaceMoveDirection(direction);
@@ -61,7 +73,7 @@ namespace AdaptiveArena.Player
                 }
             }
 
-            ApplyGravity(direction * moveSpeed);
+            ApplyGravity(direction * _currentPlanarSpeed);
         }
 
         private Vector3 BuildMoveDirection(float horizontal, float vertical)
@@ -110,6 +122,32 @@ namespace AdaptiveArena.Player
         public void SetInputEnabled(bool state)
         {
             _inputEnabled = state;
+        }
+
+        /// <summary>
+        /// Safely moves the CharacterController. Disabling the controller for
+        /// the teleport avoids collision resolution pushing the player away
+        /// from the spawn anchor during a restart.
+        /// </summary>
+        public void TeleportTo(Vector3 position, Quaternion rotation)
+        {
+            if (controller == null)
+            {
+                controller = GetComponent<CharacterController>();
+            }
+
+            bool controllerWasEnabled = controller != null && controller.enabled;
+            if (controller != null) controller.enabled = false;
+
+            transform.SetPositionAndRotation(position, rotation);
+
+            if (controller != null) controller.enabled = controllerWasEnabled;
+
+            _verticalVelocity = 0f;
+            _currentPlanarSpeed = 0f;
+            _turnSmoothVelocity = 0f;
+            IsMoving = false;
+            IsSprinting = false;
         }
     }
 }
