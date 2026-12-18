@@ -23,6 +23,8 @@ previous chat.
 | Repository | `https://github.com/Shreeyamshu/AdaptiveArena.git` |
 | Working branch | `Phase2-Wave-System` (based on `Phase1.5-Environment-Polish` @ `1b62705`) |
 | Phase 2 feature commit | `c6ef223` — "Implement Phase 2 wave survival and character visuals" |
+| Handoff docs commits | `c425990` (handoff snapshot + `AGENTS.md`) plus a follow-up push-status note; run `git log --oneline -3` |
+| Remote | `origin/Phase2-Wave-System` — pushed 2026-12-18 (PR link: `.../pull/new/Phase2-Wave-System`) |
 | Working tree at handoff | **clean** (`git status --short` prints nothing) |
 | Phase 2 state | **COMPLETE and verified** |
 | Next phase | **Phase 3 — adaptive AI using telemetry (not started)** |
