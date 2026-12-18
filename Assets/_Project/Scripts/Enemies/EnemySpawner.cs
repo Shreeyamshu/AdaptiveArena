@@ -19,6 +19,8 @@ namespace AdaptiveArena.Enemies
         [Header("Spawn Anchors")]
         [SerializeField] private Transform leftSpawn;
         [SerializeField] private Transform rightSpawn;
+        [SerializeField] private Transform player;
+        [SerializeField, Min(0)] private float minimumPlayerDistance = 5f;
 
         [Header("Shared Patrol Waypoints")]
         [SerializeField] private Transform[] patrolWaypoints;
@@ -127,29 +129,29 @@ namespace AdaptiveArena.Enemies
             _totalToSpawn = 0;
         }
 
+        private bool CanSpawn(Transform anchor, out NavMeshHit hit)
+        {
+            if (!NavMesh.SamplePosition(anchor.position, out hit, 2f, NavMesh.AllAreas)) return false;
+            return player == null || (hit.position - player.position).sqrMagnitude >=
+                minimumPlayerDistance * minimumPlayerDistance;
+        }
+
         private void SpawnOne()
         {
             Transform anchor = _useLeftNext ? leftSpawn : rightSpawn;
-            _useLeftNext = !_useLeftNext;
-
-            Vector3 spawnPosition = anchor.position;
-            if (NavMesh.SamplePosition(spawnPosition, out NavMeshHit hit, 5f, NavMesh.AllAreas))
+            if (!CanSpawn(anchor, out NavMeshHit hit))
             {
-                spawnPosition = hit.position;
+                anchor = _useLeftNext ? rightSpawn : leftSpawn;
+                if (!CanSpawn(anchor, out hit))
+                {
+                    _nextSpawnTime = Time.time + .25f;
+                    return;
+                }
             }
-            else
-            {
-                Debug.LogWarning("[EnemySpawner] No NavMesh found near " + anchor.name + "; spawning at anchor position.");
-            }
+            _useLeftNext = anchor == rightSpawn;
 
-            GameObject instance = Instantiate(enemyPrefab, spawnPosition, anchor.rotation, enemyParent);
+            GameObject instance = Instantiate(enemyPrefab, hit.position, anchor.rotation, enemyParent);
             instance.name = "BasicEnemy_" + (_spawnedThisWave + 1);
-
-            NavMeshAgent agent = instance.GetComponent<NavMeshAgent>();
-            if (agent != null && NavMesh.SamplePosition(spawnPosition, out NavMeshHit agentHit, 5f, NavMesh.AllAreas))
-            {
-                agent.Warp(agentHit.position);
-            }
 
             BasicEnemy enemy = instance.GetComponent<BasicEnemy>();
             if (enemy != null)

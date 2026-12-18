@@ -5,13 +5,17 @@ namespace AdaptiveArena.Data
     /// <summary>
     /// Lightweight container that records the player's combat behaviour.
     ///
-    /// PHASE 1 SCOPE: This component only RECORDS statistics. No enemy or
-    /// adaptive system reads these values yet. The data is intentionally
-    /// exposed through read-only properties so future phases (performance
-    /// scoring / combat-style classification) can consume it safely.
+    /// Wave observers receive a value copy through IPlayerTelemetryReader.
     /// </summary>
-    public class PlayerTelemetry : MonoBehaviour
+    public class PlayerTelemetry : MonoBehaviour, IPlayerTelemetryReader
     {
+        private int resetVersion;
+        int IPlayerTelemetryReader.ResetVersion => resetVersion;
+
+        TelemetrySnapshot IPlayerTelemetryReader.Capture() => new TelemetrySnapshot(
+            resetVersion, RangedShots, RangedHits, MeleeAttacks, SuccessfulSwings, MeleeHits,
+            DamageTaken, currentHealth, maxHealth, TimeSpentMoving, _attackDistanceSum, _attackDistanceSamples);
+
         [Header("Health Snapshot (mirrored from PlayerHealth)")]
         [SerializeField] private float currentHealth;
         [SerializeField] private float maxHealth = 100f;
@@ -23,6 +27,8 @@ namespace AdaptiveArena.Data
         // ---- Melee weapon statistics ----
         public int MeleeAttacks { get; private set; }
         public int MeleeHits { get; private set; }
+        public int SuccessfulSwings { get; private set; }
+        private bool _hitThisSwing;
 
         // ---- Damage / health ----
         public float DamageTaken { get; private set; }
@@ -53,12 +59,12 @@ namespace AdaptiveArena.Data
 
         // ---- Derived accuracy helpers (handy for later phases) ----
         public float RangedAccuracy => RangedShots > 0 ? (float)RangedHits / RangedShots : 0f;
-        public float MeleeAccuracy => MeleeAttacks > 0 ? (float)MeleeHits / MeleeAttacks : 0f;
+        public float MeleeAccuracy => MeleeAttacks > 0 ? (float)SuccessfulSwings / MeleeAttacks : 0f;
 
         private void Update()
         {
             // Time survived is useful for future performance scoring.
-            TimeAlive += Time.deltaTime;
+            if (currentHealth > 0f) TimeAlive += Time.deltaTime;
         }
 
         // ------------------------------------------------------------------
@@ -91,10 +97,16 @@ namespace AdaptiveArena.Data
         public void RecordMeleeAttack()
         {
             MeleeAttacks++;
+            _hitThisSwing = false;
         }
 
         public void RecordMeleeHit(float distance)
         {
+            if (!_hitThisSwing && MeleeAttacks > 0)
+            {
+                SuccessfulSwings++;
+                _hitThisSwing = true;
+            }
             MeleeHits++;
             RecordDistance(distance, ranged: false);
         }
@@ -129,10 +141,13 @@ namespace AdaptiveArena.Data
         /// </summary>
         public void ResetStats()
         {
+            resetVersion++;
             RangedShots = 0;
             RangedHits = 0;
             MeleeAttacks = 0;
             MeleeHits = 0;
+            SuccessfulSwings = 0;
+            _hitThisSwing = false;
             DamageTaken = 0f;
 
             _attackDistanceSum = 0f;

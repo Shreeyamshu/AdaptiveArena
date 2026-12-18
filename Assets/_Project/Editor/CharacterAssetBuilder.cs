@@ -9,7 +9,7 @@ namespace AdaptiveArena.EditorTools
     /// <summary>
     /// Imports the approved CC0 Quaternius subsets and builds the Phase 2
     /// character visuals (Animator Controllers + visual prefabs). Only the
-    /// selected Warrior and Orc files are used; the rest of each pack is not
+    /// selected Rogue and Demon files are used; the rest of each pack is not
     /// imported.
     /// </summary>
     public static class CharacterAssetBuilder
@@ -21,9 +21,8 @@ namespace AdaptiveArena.EditorTools
         private const string PlayerVisualPath = "Assets/_Project/Prefabs/Characters/PlayerVisual.prefab";
         private const string EnemyVisualPath = "Assets/_Project/Prefabs/Characters/EnemyVisual.prefab";
 
-        private static readonly string WarriorPath = RpgFolder + "/Warrior.fbx";
-        private static readonly string SwordPath = RpgFolder + "/Warrior_Sword.fbx";
-        private static readonly string OrcPath = MonsterFolder + "/Orc.fbx";
+        private static readonly string RoguePath = RpgFolder + "/Rogue.fbx";
+        private static readonly string DemonPath = MonsterFolder + "/Demon.fbx";
 
         [MenuItem("Adaptive Arena/Build Phase 2 Character Assets", priority = 1)]
         public static void BuildMenu()
@@ -54,9 +53,8 @@ namespace AdaptiveArena.EditorTools
             try
             {
                 ConfigureImports();
-                LogContents(WarriorPath);
-                LogContents(OrcPath);
-                LogContents(SwordPath);
+                LogContents(RoguePath);
+                LogContents(DemonPath);
                 LogPrefab(PlayerVisualPath);
                 LogPrefab(EnemyVisualPath);
                 LogBones(PlayerVisualPath);
@@ -84,7 +82,7 @@ namespace AdaptiveArena.EditorTools
                 if (n.IndexOf("Hand", System.StringComparison.OrdinalIgnoreCase) < 0 &&
                     n.IndexOf("Weapon", System.StringComparison.OrdinalIgnoreCase) < 0 &&
                     n.IndexOf("Arm", System.StringComparison.OrdinalIgnoreCase) < 0 &&
-                    n.IndexOf("Sword", System.StringComparison.OrdinalIgnoreCase) < 0)
+                    n.IndexOf("Dagger", System.StringComparison.OrdinalIgnoreCase) < 0)
                 {
                     continue;
                 }
@@ -149,9 +147,8 @@ namespace AdaptiveArena.EditorTools
 
         private static void ConfigureImports()
         {
-            ConfigureModel(WarriorPath);
-            ConfigureModel(SwordPath);
-            ConfigureModel(OrcPath);
+            ConfigureModel(RoguePath);
+            ConfigureModel(DemonPath);
             AssetDatabase.Refresh();
         }
 
@@ -191,6 +188,20 @@ namespace AdaptiveArena.EditorTools
                 changed = true;
             }
 
+            // Unity defaults imported takes to one shot, even for walk cycles.
+            var clips = importer.clipAnimations;
+            if (clips.Length == 0) clips = importer.defaultClipAnimations;
+            foreach (var clip in clips)
+            {
+                string[] names = clip.name.Split('|');
+                string take = names[names.Length - 1];
+                bool loop = take == "Idle" || take == "Walk" || take == "Run";
+                if (clip.loopTime == loop) continue;
+                clip.loopTime = loop;
+                changed = true;
+            }
+            if (changed) importer.clipAnimations = clips;
+
             if (changed)
             {
                 importer.SaveAndReimport();
@@ -201,43 +212,48 @@ namespace AdaptiveArena.EditorTools
         {
             ConfigureImports();
 
-            AnimationClip warriorIdle = FindClip(WarriorPath, "Idle");
-            AnimationClip warriorWalk = FindClip(WarriorPath, "Walk");
-            AnimationClip warriorRun = FindClip(WarriorPath, "Run");
-            AnimationClip warriorSword = FindClip(WarriorPath, "Sword_Attack");
-            AnimationClip warriorGun = FindClip(WarriorPath, "Punch");
-            AnimationClip warriorDeath = FindClip(WarriorPath, "Death");
+            AnimationClip rogueIdle = FindClip(RoguePath, "Idle");
+            AnimationClip rogueWalk = FindClip(RoguePath, "Walk");
+            AnimationClip rogueRun = FindClip(RoguePath, "Run");
+            AnimationClip rogueSword = FindClip(RoguePath, "Dagger_Attack");
+            AnimationClip rogueGun = FindClip(RoguePath, "Punch");
+            AnimationClip rogueDeath = FindClip(RoguePath, "Death");
 
-            AnimationClip orcIdle = FindClip(OrcPath, "Idle");
-            AnimationClip orcWalk = FindClip(OrcPath, "Walk");
-            AnimationClip orcRun = FindClip(OrcPath, "Run");
-            AnimationClip orcAttack = FindClip(OrcPath, "Punch");
-            AnimationClip orcDeath = FindClip(OrcPath, "Death");
+            AnimationClip demonIdle = FindClip(DemonPath, "Idle");
+            AnimationClip demonWalk = FindClip(DemonPath, "Walk");
+            AnimationClip demonRun = FindClip(DemonPath, "Run");
+            AnimationClip demonAttack = FindClip(DemonPath, "Weapon");
+            AnimationClip demonDeath = FindClip(DemonPath, "Death");
 
-            Require(warriorIdle, "Warrior Idle");
-            Require(warriorWalk, "Warrior Walk");
-            Require(warriorRun, "Warrior Run");
-            Require(warriorSword, "Warrior Sword_Attack");
-            Require(warriorGun, "Warrior Punch");
-            Require(warriorDeath, "Warrior Death");
-            Require(orcIdle, "Orc Idle");
-            Require(orcWalk, "Orc Walk");
-            Require(orcRun, "Orc Run");
-            Require(orcAttack, "Orc Punch");
-            Require(orcDeath, "Orc Death");
+            // The source FBX spells the reaction "RecieveHit".
+            var rogueHit = FindClip(RoguePath, "RecieveHit");
+            var demonHit = FindClip(DemonPath, "HitReact");
+            Require(rogueHit, "Rogue RecieveHit");
+            Require(demonHit, "Demon HitReact");
+            Require(rogueIdle, "Rogue Idle");
+            Require(rogueWalk, "Rogue Walk");
+            Require(rogueRun, "Rogue Run");
+            Require(rogueSword, "Rogue Dagger_Attack");
+            Require(rogueGun, "Rogue Punch");
+            Require(rogueDeath, "Rogue Death");
+            Require(demonIdle, "Demon Idle");
+            Require(demonWalk, "Demon Walk");
+            Require(demonRun, "Demon Run");
+            Require(demonAttack, "Demon Weapon");
+            Require(demonDeath, "Demon Death");
 
             EnsureFolder("Assets/_Project/Animations/Player");
             EnsureFolder("Assets/_Project/Animations/Enemy");
             EnsureFolder("Assets/_Project/Prefabs/Characters");
 
-            BuildPlayerController(warriorIdle, warriorWalk, warriorRun, warriorGun, warriorSword, warriorDeath);
-            BuildEnemyController(orcIdle, orcWalk, orcRun, orcAttack, orcDeath);
+            BuildPlayerController(rogueIdle, rogueWalk, rogueRun, rogueGun, rogueSword, rogueHit, rogueDeath);
+            BuildEnemyController(demonIdle, demonWalk, demonRun, demonAttack, demonHit, demonDeath);
             BuildVisualPrefabs();
         }
 
         private static void BuildPlayerController(
             AnimationClip idle, AnimationClip walk, AnimationClip run,
-            AnimationClip gunAttack, AnimationClip swordAttack, AnimationClip death)
+            AnimationClip gunAttack, AnimationClip swordAttack, AnimationClip hit, AnimationClip death)
         {
             AssetDatabase.DeleteAsset(PlayerControllerPath);
             AnimatorController controller = AnimatorController.CreateAnimatorControllerAtPath(PlayerControllerPath);
@@ -258,8 +274,8 @@ namespace AdaptiveArena.EditorTools
             };
             AssetDatabase.AddObjectToAsset(locomotion, controller);
             locomotion.AddChild(idle, 0f);
-            locomotion.AddChild(walk, 0.4f);
-            locomotion.AddChild(run, 0.8f);
+            locomotion.AddChild(walk, 4f / 6f);
+            locomotion.AddChild(run, 1f);
 
             AnimatorState moveState = machine.AddState("Locomotion");
             moveState.motion = locomotion;
@@ -277,6 +293,13 @@ namespace AdaptiveArena.EditorTools
 
             AddTriggerTransition(machine, gunState, "GunAttack");
             AddTriggerTransition(machine, swordState, "SwordAttack");
+            controller.AddParameter("Hit", AnimatorControllerParameterType.Trigger);
+            AnimatorState hurtState = machine.AddState("Hit");
+            hurtState.motion = hit;
+            AddTriggerTransition(machine, hurtState, "Hit");
+            var revive = deathState.AddTransition(moveState);
+            revive.AddCondition(AnimatorConditionMode.IfNot, 0f, "Dead");
+            revive.duration = .05f;
 
             AnimatorStateTransition toDeath = machine.AddAnyStateTransition(deathState);
             toDeath.AddCondition(AnimatorConditionMode.If, 0f, "Dead");
@@ -289,7 +312,7 @@ namespace AdaptiveArena.EditorTools
 
         private static void BuildEnemyController(
             AnimationClip idle, AnimationClip walk, AnimationClip run,
-            AnimationClip attack, AnimationClip death)
+            AnimationClip attack, AnimationClip hit, AnimationClip death)
         {
             AssetDatabase.DeleteAsset(EnemyControllerPath);
             AnimatorController controller = AnimatorController.CreateAnimatorControllerAtPath(EnemyControllerPath);
@@ -309,8 +332,8 @@ namespace AdaptiveArena.EditorTools
             };
             AssetDatabase.AddObjectToAsset(locomotion, controller);
             locomotion.AddChild(idle, 0f);
-            locomotion.AddChild(walk, 0.35f);
-            locomotion.AddChild(run, 0.8f);
+            locomotion.AddChild(walk, 2f / 4.5f);
+            locomotion.AddChild(run, 1f);
 
             AnimatorState moveState = machine.AddState("Locomotion");
             moveState.motion = locomotion;
@@ -323,6 +346,13 @@ namespace AdaptiveArena.EditorTools
             deathState.motion = death;
 
             AddTriggerTransition(machine, attackState, "Attack");
+            controller.AddParameter("Hit", AnimatorControllerParameterType.Trigger);
+            AnimatorState hurtState = machine.AddState("Hit");
+            hurtState.motion = hit;
+            AddTriggerTransition(machine, hurtState, "Hit");
+            var revive = deathState.AddTransition(moveState);
+            revive.AddCondition(AnimatorConditionMode.IfNot, 0f, "Dead");
+            revive.duration = .05f;
 
             AnimatorStateTransition toDeath = machine.AddAnyStateTransition(deathState);
             toDeath.AddCondition(AnimatorConditionMode.If, 0f, "Dead");
@@ -340,15 +370,22 @@ namespace AdaptiveArena.EditorTools
             transition.hasExitTime = false;
             transition.duration = 0.08f;
             transition.canTransitionToSelf = false;
+            transition.AddCondition(AnimatorConditionMode.IfNot, 0f, "Dead");
+
+            var recover = target.AddTransition(machine.defaultState);
+            recover.hasExitTime = true;
+            recover.exitTime = .9f;
+            recover.duration = .08f;
+            recover.hasFixedDuration = true;
         }
 
         private static void BuildVisualPrefabs()
         {
-            AnimationClip warriorDeath = FindClip(WarriorPath, "Death");
-            AnimationClip orcDeath = FindClip(OrcPath, "Death");
+            AnimationClip rogueDeath = FindClip(RoguePath, "Death");
+            AnimationClip demonDeath = FindClip(DemonPath, "Death");
 
-            BuildPrefab(WarriorPath, PlayerVisualPath, PlayerControllerPath, "PlayerBody", 1.9f, warriorDeath);
-            BuildPrefab(OrcPath, EnemyVisualPath, EnemyControllerPath, "EnemyBody", 2.0f, orcDeath);
+            BuildPrefab(RoguePath, PlayerVisualPath, PlayerControllerPath, "PlayerBody", 1.9f, rogueDeath);
+            BuildPrefab(DemonPath, EnemyVisualPath, EnemyControllerPath, "EnemyBody", 2.0f, demonDeath);
         }
 
         private static void BuildPrefab(string modelPath, string prefabPath, string controllerPath,
@@ -392,38 +429,38 @@ namespace AdaptiveArena.EditorTools
 
         private static void NormaliseTransform(GameObject instance, float targetHeight)
         {
-            Renderer[] renderers = instance.GetComponentsInChildren<Renderer>();
-            if (renderers.Length == 0) return;
-
-            Bounds bounds = renderers[0].bounds;
-            for (int i = 1; i < renderers.Length; i++)
-            {
-                bounds.Encapsulate(renderers[i].bounds);
-            }
-
-            float height = bounds.size.y;
-            if (height <= 0.001f) return;
-
-            float scale = targetHeight / height;
+            // Use imported model bounds for scale. The Rogue's armature origin sits
+            // at the soles, below the normalised idle pose's padded renderer bounds.
+            Renderer[] parts = instance.GetComponentsInChildren<Renderer>();
+            Bounds bounds = parts[0].bounds;
+            foreach (Renderer part in parts) bounds.Encapsulate(part.bounds);
+            if (bounds.size.y < .001f) throw new System.InvalidOperationException("Empty character mesh");
+            float scale = targetHeight / bounds.size.y;
             instance.transform.localScale *= scale;
-
-            // Recompute to place feet on y = 0.
-            bounds = renderers[0].bounds;
-            for (int i = 1; i < renderers.Length; i++)
-            {
-                bounds.Encapsulate(renderers[i].bounds);
-            }
-
-            instance.transform.position -= new Vector3(0f, bounds.min.y, 0f);
+            float offset = instance.name == "PlayerBody" ? 0f : -bounds.min.y * scale;
+            instance.transform.position = Vector3.up * offset;
+            Debug.Log($"[CharacterAssetBuilder] {instance.name} scale {scale}, offset {offset}");
         }
 
         private static void AssignMaterials(GameObject instance, string modelPath)
         {
             bool isRpg = modelPath.StartsWith(RpgFolder);
             Material body = EnsureCharacterMaterial(
-                isRpg ? "M_Warrior" : "M_Orc",
-                isRpg ? RpgFolder + "/Warrior_Texture.png" : MonsterFolder + "/Atlas_Monsters.png");
-            Material sword = EnsureCharacterMaterial("M_WarriorSword", RpgFolder + "/Warrior_Sword_Texture.png");
+                isRpg ? "M_Rogue" : "M_Demon",
+                isRpg ? RpgFolder + "/Rogue_Texture.png" : MonsterFolder + "/Atlas_Monsters.png");
+            if (!isRpg)
+            {
+                body.shader = Shader.Find("AdaptiveArena/Cinder");
+                if (!body.shader) throw new System.InvalidOperationException("Missing Cinder shader");
+            }
+            else
+            {
+                body.EnableKeyword("_EMISSION");
+                body.SetTexture("_EmissionMap", body.mainTexture);
+                body.SetColor("_EmissionColor", new Color(.46f,.57f,.92f));
+            }
+            EditorUtility.SetDirty(body);
+            Material sword = EnsureCharacterMaterial("M_RogueDagger", RpgFolder + "/Rogue_Dagger_Texture.png");
 
             Renderer[] renderers = instance.GetComponentsInChildren<Renderer>(true);
             for (int i = 0; i < renderers.Length; i++)
@@ -431,8 +468,8 @@ namespace AdaptiveArena.EditorTools
                 Material[] materials = renderers[i].sharedMaterials;
                 for (int m = 0; m < materials.Length; m++)
                 {
-                    bool isSword = materials[m] != null &&
-                        materials[m].name.IndexOf("Sword", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                    bool isSword = isRpg && materials[m] != null &&
+                        materials[m].name.IndexOf("Dagger", System.StringComparison.OrdinalIgnoreCase) >= 0;
                     materials[m] = isSword ? sword : body;
                 }
                 renderers[i].sharedMaterials = materials;
@@ -494,7 +531,7 @@ namespace AdaptiveArena.EditorTools
         {
             if (clip == null)
             {
-                Debug.LogError("[CharacterAssetBuilder] Missing animation clip: " + label);
+                throw new System.InvalidOperationException("[CharacterAssetBuilder] Missing animation clip: " + label);
             }
         }
 

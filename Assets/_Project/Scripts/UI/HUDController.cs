@@ -22,6 +22,7 @@ namespace AdaptiveArena.UI
         [SerializeField] private PlayerHealth playerHealth;
         [SerializeField] private WeaponSwitcher weaponSwitcher;
         [SerializeField] private PlayerTelemetry telemetry;
+        [SerializeField] private PlaystyleProfiler profiler;
         [SerializeField] private Camera targetCamera;
 
         [Header("Health UI")]
@@ -60,6 +61,7 @@ namespace AdaptiveArena.UI
 
         [Header("Misc UI")]
         [SerializeField] private Text hintsText;
+        [SerializeField] private GameObject telemetryPanel;
         [SerializeField] private Text telemetryText;
 
         private float _announcementUntil;
@@ -107,11 +109,12 @@ namespace AdaptiveArena.UI
             if (enemyHealthGroup != null) enemyHealthGroup.SetActive(false);
 
             AddRestartListeners();
+            SetTelemetryVisible(false);
 
             if (hintsText != null)
             {
-                hintsText.text = "WASD Move  |  Shift Sprint  |  Mouse Look  |  LMB Attack\n" +
-                                 "Wheel / 1-2 Weapon  |  V Camera  |  Esc Cursor  |  R Restart / Reset Stats";
+                hintsText.text = "WASD Move    Shift Sprint    LMB Attack    F3 Stats\n" +
+                                 "1 / 2 or Wheel Equip    V View    Esc Cursor    R Restart / Reset";
             }
         }
 
@@ -149,21 +152,39 @@ namespace AdaptiveArena.UI
         {
             if (weaponSwitcher != null && weaponText != null)
             {
-                weaponText.text = "Weapon: " + weaponSwitcher.CurrentWeaponName;
+                weaponText.text = weaponSwitcher.CurrentWeaponName;
             }
+        }
+
+        public void SetTelemetryVisible(bool visible)
+        {
+            if (telemetryPanel != null) telemetryPanel.SetActive(visible);
         }
 
         private void UpdateTelemetry()
         {
-            if (telemetry == null || telemetryText == null) return;
+            if (telemetry == null || telemetryText == null || telemetryPanel == null) return;
+            if (Input.GetKeyDown(KeyCode.F3)) SetTelemetryVisible(!telemetryPanel.activeSelf);
+            if (!telemetryPanel.activeSelf) return;
+
+            var profile = profiler ? profiler.Current : default;
+            string style;
+            if (profile.Wave == 0)
+                style = "Finish a full wave to see your style";
+            else if (profile.Classification == PlaystyleProfile.Style.InsufficientData)
+                style = $"Wave {profile.Wave}   •   Insufficient data\n{profile.Attacks} attacks";
+            else
+                style = $"Wave {profile.Wave}   •   <b>{profile.Classification}</b>\n" +
+                    $"Ranged share (smoothed)   {profile.SmoothedRangedShare:P0}\n" +
+                    $"Confidence   {profile.Confidence:P0}";
 
             telemetryText.text =
-                "TELEMETRY\n" +
-                $"Ranged: {telemetry.RangedHits}/{telemetry.RangedShots}  ({telemetry.RangedAccuracy:P0})\n" +
-                $"Melee:  {telemetry.MeleeHits}/{telemetry.MeleeAttacks}  ({telemetry.MeleeAccuracy:P0})\n" +
-                $"Damage Taken: {telemetry.DamageTaken:0}\n" +
-                $"Avg Attack Dist: {telemetry.AverageAttackDistance:0.0} m\n" +
-                $"Moving Time: {telemetry.TimeSpentMoving:0.0}s";
+                "<color=#FFC773><b>RUN TELEMETRY</b></color>\n" +
+                $"Gun   {telemetry.RangedHits}/{telemetry.RangedShots} hits   ({telemetry.RangedAccuracy:P0})\n" +
+                $"Sword   {telemetry.MeleeHits} hits   •   {telemetry.MeleeAttacks} swings   ({telemetry.MeleeAccuracy:P0})\n" +
+                $"Damage taken   {telemetry.DamageTaken:0}     Moving   {telemetry.TimeSpentMoving:0.0}s\n" +
+                $"Average hit distance   {telemetry.AverageAttackDistance:0.0} m\n\n" +
+                "<color=#FFC773><b>PLAYSTYLE</b></color>\n" + style;
         }
 
         private void UpdateEnemyTarget()
@@ -325,7 +346,7 @@ namespace AdaptiveArena.UI
                 $"Run Time: {time}\n" +
                 $"Damage Taken: {summary.DamageTaken:0}\n" +
                 $"Ranged: {summary.RangedHits}/{summary.RangedShots} ({summary.RangedAccuracy:P0})\n" +
-                $"Melee: {summary.MeleeHits}/{summary.MeleeAttacks} ({summary.MeleeAccuracy:P0})\n\n" +
+                $"Melee: {summary.MeleeHits} hits • {summary.MeleeAttacks} swings ({summary.MeleeAccuracy:P0})\n\n" +
                 "Press R or click Restart";
         }
 

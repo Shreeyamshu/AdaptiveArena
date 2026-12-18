@@ -1,0 +1,234 @@
+using System;
+using System.Collections;
+using AdaptiveArena.Combat;
+using AdaptiveArena.Data;
+using AdaptiveArena.Enemies;
+using AdaptiveArena.Managers;
+using AdaptiveArena.Player;
+using AdaptiveArena.UI;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.AI;
+using UnityEngine.UI;
+using Object = UnityEngine.Object;
+using Style = AdaptiveArena.Data.PlaystyleProfile.Style;
+
+namespace AdaptiveArena.EditorTools
+{
+    /// <summary>Isolated Play Mode run. Uses the real weapons, damage, spawning and wave events.</summary>
+    [InitializeOnLoad]
+    public static class Phase3SmokeTest
+    {
+        private const string Key = "AdaptiveArena.Phase3Smoke";
+        private static IEnumerator test;
+        private static string runtimeError;
+        private static double deadline;
+
+        static Phase3SmokeTest()
+        {
+            EditorApplication.update += Tick;
+            Application.logMessageReceived += RecordError;
+        }
+
+        public static void RunBatch()
+        {
+            EditorSceneManager.OpenScene("Assets/_Project/Scenes/Arena.unity");
+            SessionState.SetBool(Key, true);
+            EditorApplication.EnterPlaymode();
+        }
+
+        private static void RecordError(string message, string trace, LogType type)
+        {
+            if (type != LogType.Exception && type != LogType.Error && type != LogType.Assert) return;
+            if (SessionState.GetBool(Key, false)) runtimeError = message + "\n" + trace;
+        }
+
+        private static void Tick()
+        {
+            if (!SessionState.GetBool(Key, false) || !EditorApplication.isPlaying) return;
+            try
+            {
+                if (runtimeError != null) throw new InvalidOperationException(runtimeError);
+                if (Time.timeSinceLevelLoad < .25f) return;
+                if (test == null)
+                {
+                    deadline = EditorApplication.timeSinceStartup + 90;
+                    test = Run();
+                }
+                if (EditorApplication.timeSinceStartup > deadline) throw new TimeoutException("Profile run timed out.");
+                if (test.MoveNext()) return;
+                SessionState.EraseBool(Key);
+                Debug.Log("PHASE3_SMOKE_PASS");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception error)
+            {
+                SessionState.EraseBool(Key);
+                Debug.LogError("PHASE3_SMOKE_FAIL " + error);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        private static void Check(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException(message);
+            Debug.Log("[PASS] " + message);
+        }
+
+        private static IEnumerator Run()
+        {
+            var waves = Object.FindObjectOfType<WaveManager>();
+            var profiler = Object.FindObjectOfType<PlaystyleProfiler>();
+            var telemetry = Object.FindObjectOfType<PlayerTelemetry>();
+            var weapons = telemetry.GetComponent<WeaponSwitcher>();
+            var health = telemetry.GetComponent<PlayerHealth>();
+            var reader = (IPlayerTelemetryReader)telemetry;
+            var hud = Object.FindObjectOfType<HUDController>();
+            var debugText = hud.transform.Find("Telemetry Panel/Telemetry Text").GetComponent<Text>();
+            Check(!debugText.gameObject.activeInHierarchy, "Profile hidden at startup");
+            hud.SetTelemetryVisible(true);
+            waves.StopRun();
+            // Exercise documented defaults independently of Inspector tuning, in memory only.
+            var observer = new SerializedObject(profiler);
+            observer.FindProperty("settings").objectReferenceValue = ScriptableObject.CreateInstance<PlaystyleSettings>();
+            observer.ApplyModifiedPropertiesWithoutUndo();
+            var counts = new[] { 2, 3, 3, 3, 1 };
+            var fixture = new WaveDefinition[counts.Length];
+            for (int i = 0; i < counts.Length; i++)
+                fixture[i] = new WaveDefinition(counts[i], .1f, 1, i == 0 ? 1.3f : 0);
+            Check(waves.ApplyWaveDefinitions(fixture), "Temporary five-wave fixture accepted");
+            waves.StartRun();
+            int epoch = reader.ResetVersion;
+            Check(profiler.Current.Wave == 0, "No prediction on a fresh run");
+
+            for (int number = 1; number <= counts.Length; number++)
+            {
+                while (waves.State != WaveManager.RunState.WaveInProgress || waves.CurrentWaveNumber != number)
+                    yield return null;
+
+                bool melee = number == 2 || number == 4;
+                weapons.Select(melee ? 1 : 0);
+                if (number == 1) health.TakeDamage(10, telemetry.transform.position, Vector3.up, null);
+                int attacks = 0;
+                for (int i = 0; i < counts[number-1]; i++)
+                {
+                    while (waves.EnemiesAlive == 0) yield return null;
+                    var enemy = Array.Find(Object.FindObjectsOfType<EnemyHealth>(), e => e.IsAlive);
+                    enemy.GetComponent<BasicEnemy>().enabled = false;
+                    var agent = enemy.GetComponent<NavMeshAgent>();
+                    agent.isStopped = true;
+                    if (!agent.Warp(new Vector3(0, 0, melee ? -24.4f : -18f)))
+                        throw new InvalidOperationException("Could not place a live target.");
+                    while (enemy.IsAlive)
+                    {
+                        while (!weapons.CurrentWeapon.IsReady) yield return null;
+                        Physics.SyncTransforms();
+                        Camera.main.transform.LookAt(enemy.transform.position + Vector3.up);
+                        float before = enemy.CurrentHealth;
+                        if (!weapons.CurrentWeapon.TryUse(telemetry) || enemy.CurrentHealth >= before)
+                            throw new InvalidOperationException($"Wave {number} missed target {i+1}.");
+                        attacks++;
+                        if (number == 3 && attacks == 1)
+                        {
+                            Object.FindObjectOfType<GameManager>().ResetRoundStats();
+                            Check(reader.ResetVersion != epoch && profiler.Current.Wave == 0,
+                                "Debug reset immediately invalidates profile");
+                        }
+                        if (number == 1 && attacks == 5)
+                            Check(profiler.Current.Wave == 0, "No mid-wave classification");
+                    }
+                }
+
+                var p = profiler.Current;
+                Debug.Log($"[PROFILE] wave={number} observed={p.Wave} style={p.Classification} " +
+                    $"shots={p.Shots} swings={p.Swings} share={p.SmoothedRangedShare:F3} confidence={p.Confidence:F2}");
+                if (number == 1)
+                {
+                    Check(p.Wave == 1 && p.Defeats == 2 && p.Shots == 6 && p.RangedHits == 6 &&
+                        p.Classification == Style.Ranged && p.Confidence == .5f && p.Duration > 0,
+                        "Final shot included with all defeats in the first wave");
+                    Check(p.DamageTaken == 10 && p.Health == 90 && p.DistanceSamples == 6 &&
+                        Mathf.Abs(p.AverageHitDistance - 8f) < .2f, "Real damage, health and hit distances");
+                    while (!weapons.CurrentWeapon.IsReady) yield return null;
+                    Check(waves.State == WaveManager.RunState.Intermission && weapons.CurrentWeapon.TryUse(telemetry)
+                        && telemetry.RangedShots == 7 && profiler.Current.Shots == 6, "Intermission shot outside snapshot");
+                    Check(debugText.text.Contains("Wave 1") && debugText.text.Contains("Ranged") &&
+                        debugText.text.Contains("Confidence"), "Opt-in HUD shows last completed profile");
+                }
+                if (number == 2)
+                {
+                    Check(waves.CurrentWaveNumber == 3 && p.Wave == 2 && p.Swings == 6 && p.Shots == 0 &&
+                        p.MeleeAccuracy == 1 && p.DamageTaken == 0, "Zero intermission and wave-only deltas");
+                    Check(p.Classification == Style.Ranged && Mathf.Approximately(p.SmoothedRangedShare, .6f),
+                        "First weapon reversal resisted");
+                }
+                if (number == 3)
+                    Check(p.Wave == 0 && telemetry.RangedShots >= 6, "Partial wave rejected even after counters recover");
+                if (number == 4)
+                    Check(p.Wave == 4 && p.Classification == Style.Melee && p.SmoothedRangedShare == 0,
+                        "Next complete wave starts with fresh evidence");
+                if (number == 5)
+                    Check(p.Wave == 5 && p.Classification == Style.InsufficientData && p.Attacks == 3 &&
+                        p.Confidence == 0, "Sparse final wave fallback");
+            }
+            Check(waves.State == WaveManager.RunState.RunComplete && waves.LastRunSummary.EnemiesDefeated == 12,
+                "Fixed-wave run still completes with 12 defeats");
+            waves.RestartRun();
+            Check(profiler.Current.Wave == 0 && telemetry.RangedShots == 0, "Completed run restart clears history");
+            // Same starting wave. Use two gunshots then one slash on each 60 HP target.
+            for (int target = 0; target < 2; target++)
+            {
+                while (waves.EnemiesAlive == 0) yield return null;
+                var enemy = Array.Find(Object.FindObjectsOfType<EnemyHealth>(), e => e.IsAlive);
+                enemy.GetComponent<BasicEnemy>().enabled = false;
+                var agent = enemy.GetComponent<NavMeshAgent>();
+                agent.isStopped = true;
+                for (int hit = 0; hit < 3; hit++)
+                {
+                    bool slash = hit == 2;
+                    weapons.Select(slash ? 1 : 0);
+                    while (!weapons.CurrentWeapon.IsReady) yield return null;
+                    if (!agent.Warp(new Vector3(0, 0, slash ? -24.4f : -18f)))
+                        throw new InvalidOperationException("Could not place mixed target.");
+                    Physics.SyncTransforms();
+                    Camera.main.transform.LookAt(enemy.transform.position + Vector3.up);
+                    if (!weapons.CurrentWeapon.TryUse(telemetry) || (slash ? enemy.IsAlive : !enemy.IsAlive))
+                        throw new InvalidOperationException("Unexpected mixed attack result.");
+                }
+            }
+            var balanced = profiler.Current;
+            Check(balanced.Classification == Style.Balanced && balanced.Shots == 4 && balanced.Swings == 2 &&
+                balanced.SuccessfulSwings == 2 && balanced.RangedHits == 4 &&
+                Mathf.Approximately(balanced.SmoothedRangedShare, 1f / 2.1f),
+                "Real weapon switches yield a balanced profile after restart");
+            while (waves.State == WaveManager.RunState.Intermission) yield return null;
+            while (waves.EnemiesAlive == 0) yield return null;
+            Check(debugText.text.Contains("Balanced") && profiler.Current.Wave == 1,
+                "Balanced profile remains visible into wave 2");
+            string[] args = System.Environment.GetCommandLineArgs();
+            int option = Array.IndexOf(args, "-reviewDir");
+            if (option >= 0)
+            {
+                float captureAt = Time.time + 1.6f;
+                while (Time.time < captureAt) yield return null;
+                string path = args[option+1];
+                System.IO.Directory.CreateDirectory(path);
+                Canvas canvas = debugText.canvas;
+                canvas.worldCamera = Camera.main;
+                canvas.renderMode = RenderMode.ScreenSpaceCamera;
+                canvas.planeDistance = .2f;
+                ArenaReview.Render(Camera.main, path, "profile");
+            }
+            hud.SetTelemetryVisible(false);
+            Check(!debugText.gameObject.activeInHierarchy, "F3 panel can be hidden again");
+            health.TakeDamage(health.MaxHealth, Vector3.zero, Vector3.up, null);
+            Check(waves.State == WaveManager.RunState.PlayerDead && profiler.Current.Wave == 1 &&
+                profiler.Current.Classification == Style.Balanced, "Death preserves only the completed profile");
+            waves.RestartRun();
+            Check(health.IsAlive && profiler.Current.Wave == 0, "Death restart stays unclassified");
+            yield return null;
+            Check(runtimeError == null, "No runtime errors or exceptions");
+        }
+    }
+}

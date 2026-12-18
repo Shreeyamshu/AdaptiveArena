@@ -18,6 +18,8 @@ namespace AdaptiveArena.Player
 
         [Header("Orbit")]
         [SerializeField] private float distance = 5f;
+        [SerializeField] private float shoulderOffset = .82f;
+        [SerializeField] private float startingPitch = 8f;
         [SerializeField] private float mouseSensitivityX = 3f;
         [SerializeField] private float mouseSensitivityY = 3f;
         [SerializeField] private float minPitch = -30f;
@@ -39,7 +41,7 @@ namespace AdaptiveArena.Player
         [SerializeField] private bool rotatePlayerWithCameraInFirstPerson = true;
 
         private float _yaw;
-        private float _pitch = 15f;
+        private float _pitch;
         private Vector3 _smoothVelocity;
         private bool _cursorLocked = true;
         private bool _firstPerson;
@@ -53,6 +55,7 @@ namespace AdaptiveArena.Player
             if (target != null)
             {
                 _yaw = target.eulerAngles.y;
+                _pitch = startingPitch;
             }
 
             CacheFirstPersonVisuals();
@@ -102,9 +105,15 @@ namespace AdaptiveArena.Player
                 return;
             }
 
-            Vector3 pivot = target.position + targetOffset;
-            Vector3 desired = pivot - rotation * Vector3.forward * distance;
+            Vector3 desired = OrbitPosition(rotation);
+            transform.position = Vector3.SmoothDamp(transform.position, desired, ref _smoothVelocity, positionSmoothTime);
+            transform.rotation = rotation;
+        }
 
+        private Vector3 OrbitPosition(Quaternion rotation)
+        {
+            Vector3 pivot = target.position + targetOffset;
+            Vector3 desired = pivot + rotation * new Vector3(shoulderOffset, 0, -distance);
             Vector3 castDirection = desired - pivot;
             float castDistance = castDirection.magnitude;
 
@@ -115,8 +124,7 @@ namespace AdaptiveArena.Player
                 desired = pivot + castDirection.normalized * Mathf.Max(0.1f, hit.distance);
             }
 
-            transform.position = Vector3.SmoothDamp(transform.position, desired, ref _smoothVelocity, positionSmoothTime);
-            transform.rotation = rotation;
+            return desired;
         }
 
         private void HandleCursor()
@@ -152,14 +160,11 @@ namespace AdaptiveArena.Player
             if (target == null) return;
 
             _yaw = target.eulerAngles.y;
-            _pitch = 15f;
+            _pitch = startingPitch;
             _smoothVelocity = Vector3.zero;
 
             Quaternion rotation = Quaternion.Euler(_pitch, _yaw, 0f);
-            Vector3 pivot = target.position + targetOffset;
-            Vector3 desired = pivot - rotation * Vector3.forward * distance;
-
-            transform.position = desired;
+            transform.position = _firstPerson ? target.position + firstPersonOffset : OrbitPosition(rotation);
             transform.rotation = rotation;
         }
 

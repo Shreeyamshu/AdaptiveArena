@@ -332,7 +332,7 @@ namespace AdaptiveArena.Managers
             float duration = wave != null ? wave.IntermissionDuration : 0f;
             if (duration <= 0f)
             {
-                StartNextWave();
+                StartWave(_currentWaveIndex + 1);
                 return;
             }
 

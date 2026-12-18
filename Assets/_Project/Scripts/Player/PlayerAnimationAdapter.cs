@@ -31,6 +31,8 @@ namespace AdaptiveArena.Player
         private int _gunAttackHash;
         private int _swordAttackHash;
         private int _deadHash;
+        private static readonly int HitHash = Animator.StringToHash("Hit");
+        private float previousHealth;
         private bool _subscribed;
 
         private void Awake()
@@ -58,6 +60,8 @@ namespace AdaptiveArena.Player
 
             if (health != null)
             {
+                previousHealth = health.MaxHealth;
+                health.OnHealthChanged += HandleHealthChanged;
                 health.OnDied += HandleDied;
                 health.OnRevived += HandleRevived;
             }
@@ -84,6 +88,7 @@ namespace AdaptiveArena.Player
 
             if (health != null)
             {
+                health.OnHealthChanged -= HandleHealthChanged;
                 health.OnDied -= HandleDied;
                 health.OnRevived -= HandleRevived;
             }
@@ -104,7 +109,7 @@ namespace AdaptiveArena.Player
 
         private void HandleWeaponChanged(string weaponName)
         {
-            // The imported Warrior mesh includes its own sword. Only show it
+            // The imported Rogue mesh includes its own blade. Only show it
             // while the sword is equipped so the gun pose stays readable.
             if (modelSword == null) return;
             bool swordEquipped = !string.IsNullOrEmpty(weaponName) &&
@@ -137,6 +142,13 @@ namespace AdaptiveArena.Player
             }
         }
 
+        private void HandleHealthChanged(float current, float maximum)
+        {
+            if (animator != null && current > 0f && current < previousHealth)
+                animator.SetTrigger(HitHash);
+            previousHealth = current;
+        }
+
         private void HandleDied()
         {
             if (animator != null) animator.SetBool(_deadHash, true);
@@ -146,6 +158,9 @@ namespace AdaptiveArena.Player
         {
             if (animator != null)
             {
+                animator.ResetTrigger(HitHash);
+                animator.ResetTrigger(_gunAttackHash);
+                animator.ResetTrigger(_swordAttackHash);
                 animator.SetBool(_deadHash, false);
                 animator.SetFloat(_speedHash, 0f);
             }

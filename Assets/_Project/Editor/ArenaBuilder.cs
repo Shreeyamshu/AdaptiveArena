@@ -17,11 +17,7 @@ using AdaptiveArena.UI;
 namespace AdaptiveArena.EditorTools
 {
     /// <summary>
-    /// Phase 1 arena generator. It builds the whole prototype scene from
-    /// primitives so the project is reproducible without external art assets:
-    /// arena geometry, lighting, spawn anchors, NavMesh, player rig, enemy
-    /// prefab, prototype spawner and HUD.
-    ///
+    /// Generates the fortress, surrounding landscape, NavMesh, player, enemies and HUD.
     /// Run from the menu "Adaptive Arena > Build Phase 1 Arena Scene", or in
     /// batch mode via the method <see cref="BuildArenaBatch"/>.
     /// </summary>
@@ -44,6 +40,8 @@ namespace AdaptiveArena.EditorTools
         private static int _rangedMask;
 
         // Cached materials
+        private static Material _brassMat;
+        private static Material _crimsonMat;
         private static Material _groundMat;
         private static Material _stoneMat;
         private static Material _mossMat;
@@ -137,7 +135,7 @@ namespace AdaptiveArena.EditorTools
 
             // --- Enemy prefab + Phase 2 wave systems ---
             GameObject enemyPrefab = BuildEnemyPrefab();
-            EnemySpawner spawner = BuildEnemySpawner(leftSpawn.transform, rightSpawn.transform, enemyPrefab, waypoints);
+            EnemySpawner spawner = BuildEnemySpawner(leftSpawn.transform, rightSpawn.transform, enemyPrefab, waypoints, player.transform);
 
             // --- HUD + managers ---
             HUDController hud = BuildHud(player, camera);
@@ -188,9 +186,210 @@ namespace AdaptiveArena.EditorTools
             BuildPillars(t);
             BuildRocksAndTrees(t);
             BuildEnvironmentDetails(t);
+            BuildHighlands(t);
             BuildGateLights();
 
             return arena;
+        }
+
+        private static void BuildHighlands(Transform arena)
+        {
+            Transform backdrop = CreateEmpty("Highlands", arena).transform;
+            backdrop.gameObject.layer = _layerEnvironment;
+            new HighlandLandscape().Build(backdrop, ScenicMaterial("M_Highland", "Highland Facets"));
+
+            EnvironmentKit kit = LoadEnvironmentKit();
+            if (kit == null) return;
+            var random = new System.Random(520);
+            for (int i = 0; i < 132; i++)
+            {
+                float angle = 2 * Mathf.PI * i / 132;
+                Vector3 direction = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+                float wallRadius = 36 / Mathf.Max(Mathf.Abs(direction.x), Mathf.Abs(direction.z));
+                Vector3 position = direction * (wallRadius + random.Next(0, 14));
+                GameObject pine = FindPrefab(kit.trees, "PineTree_" + random.Next(1, 6));
+                float size = random.Next(23, 51) / 10f;
+                BuildEnvironmentPrefab("Forest_" + i, backdrop, position, Quaternion.Euler(0, i * 71, 0),
+                    new Vector3(size * .78f, size, size * .78f), pine, false);
+            }
+
+            // Four stretches of broken battlements with raised walks behind the existing walls.
+            for (int side = 0; side < 4; side++)
+            {
+                Transform wall = CreateEmpty("Rampart_" + side, backdrop).transform;
+                wall.localRotation = Quaternion.Euler(0, 90 * side, 0);
+                for (int bay = -7; bay <= 7; bay++)
+                {
+                    if (Mathf.Abs(bay) <= 1 && side != 2) continue;
+                    float x = bay * 4;
+                    float height = random.Next(8, 19) * .1f;
+                    GameObject crest = FindPrefab(kit.ruinWalls, random.Next(3) == 0 ? "Wall_Broken" : "Wall_Half");
+                    GameObject segment = BuildEnvironmentPrefab("Parapet_" + bay, wall,
+                        new Vector3(x, 3.85f, 32.3f), Quaternion.identity,
+                        new Vector3(2f, height, 2.4f), crest, false);
+                    ApplyMaterial(segment, _stoneMat);
+                    if (bay % 2 != 0) continue;
+                    BuildEnvironmentPrefab("Buttress_" + bay, wall, new Vector3(x, 0, 31.55f),
+                        Quaternion.Euler(0,180,0), new Vector3(1.6f,1.25f,1.5f),
+                        FindPrefab(kit.ruinWalls, "Support_Tall"), false);
+                    if (Mathf.Abs(bay) == 4)
+                    {
+                        BuildEnvironmentPrefab("Banner_" + bay, wall, new Vector3(x, 4.8f, 30.88f),
+                            Quaternion.Euler(0,180,0), new Vector3(1.5f,1.6f,1.5f),
+                            FindPrefab(kit.props, "Flag_Wall2"), false);
+                    }
+                }
+            }
+
+            Transform gate = CreateEmpty("Citadel", arena).transform;
+            BuildEnvironmentPrefab("OakDoors", gate, new Vector3(0,0,32.28f), Quaternion.Euler(0,180,0),
+                new Vector3(2.82f,2.45f,2), FindPrefab(kit.ruinWalls, "Doors_GothicArch_Covered"), true);
+            foreach (int sign in new[] { -1, 1 })
+            {
+                BuildStoneTower(kit, gate, "GateTower_" + sign, new Vector3(5.7f * sign, 0, 32.8f),
+                    Quaternion.identity, 4.45f);
+                GameObject roof = BuildEnvironmentPrefab("Spire_" + sign, gate,
+                    new Vector3(5.7f * sign, 12.28f, 32.8f), Quaternion.identity,
+                    Vector3.one * 4.6f, FindPrefab(kit.brokenTowers,"tower-square-top-roof-high"), false);
+                ApplyMaterial(roof, _gateMat);
+                GameObject standard = BuildEnvironmentPrefab("Standard_" + sign, gate, new Vector3(5.7f * sign, 9.35f, 30.48f),
+                    Quaternion.Euler(0,180,0), new Vector3(2.45f,2.12f,2.4f),
+                    FindPrefab(kit.props,"Flag_Wall2"), false);
+                ApplyMaterial(standard, _crimsonMat);
+                BuildEnvironmentPrefab("Guardian_" + sign, gate, new Vector3(8.9f * sign, 0, 27.7f),
+                    Quaternion.Euler(0,180 + 19 * sign,0), Vector3.one * 1.17f,
+                    FindPrefab(kit.pillars,"Statue_Stag"), true);
+            }
+            BuildEnvironmentPrefab("Crown", gate, new Vector3(0,7.5f,32), Quaternion.Euler(0,180,0),
+                new Vector3(2f,1.02f,1.85f), FindPrefab(kit.arches,"Wall_ArchRound_Broken"), false);
+            BuildOrchard(arena, kit, random);
+            BuildFirePits(arena, kit);
+            BuildGraveyard(arena, kit);
+            BuildArcades(arena, kit);
+        }
+
+        private static void BuildArcades(Transform arena, EnvironmentKit kit)
+        {
+            Transform cloister = CreateEmpty("Cloister", arena).transform;
+            for (int i = 0; i < 4; i++)
+            {
+                int side = i < 2 ? -1 : 1;
+                int end = i % 2 == 0 ? -1 : 1;
+                Vector3 centre = new Vector3(22 * side, 0, 15 * end);
+                Quaternion facing = Quaternion.Euler(0, -side * 78, 0);
+                BuildEnvironmentPrefab("Arcade_" + i, cloister, centre, facing,
+                    new Vector3(1.65f,1.43f,2.6f), FindPrefab(kit.arches,
+                        i % 3 == 0 ? "Wall_ArchRound_Broken" : "Wall_ArchRound"), true);
+                BuildEnvironmentPrefab("ArcadePier_" + i, cloister,
+                    centre + facing * Vector3.right * 3.26f, facing, new Vector3(2,1.65f,2),
+                    FindPrefab(kit.pillars,"Column_Square"), true);
+            }
+        }
+
+        private static void BuildFirePits(Transform parent, EnvironmentKit kit)
+        {
+            Material fire = ScenicMaterial("M_Embers", "Embers");
+            Material glow = ScenicMaterial("M_FireGlow", "Fire Glow");
+            Transform lamps = CreateEmpty("Watchfires", parent).transform;
+
+            void Brazier(float x, float z, float scale)
+            {
+                Vector3 centre = new Vector3(x, 0, z);
+                Transform stand = CreateEmpty("Mashal", lamps, centre).transform;
+                stand.localScale = Vector3.one * scale;
+                BuildEnvironmentPrefab("Pedestal", stand, Vector3.zero, Quaternion.identity,
+                    new Vector3(1.65f,.72f,1.65f), FindPrefab(kit.pillars,"Column_Round_Short"), true);
+                BuildEnvironmentPrefab("Basket", stand, Vector3.up * 1.25f, Quaternion.identity,
+                    Vector3.one * 2.5f, FindPrefab(kit.props,"fire-basket"), false);
+                for (int i = -1; i <= 1; i++)
+                {
+                    Vector3 position = new Vector3(.23f*i, i == 0 ? 2.04f : 1.9f, .10f*i);
+                    GameObject flame = BuildSphere("Flame", stand, position,
+                        new Vector3(.65f, i == 0 ? 1.37f : .92f,.62f),Quaternion.identity,fire);
+                    RemoveCollider(flame);
+                    flame.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+                GameObject halo = BuildPrimitive(PrimitiveType.Quad, "Glow", stand, Vector3.up * 2.05f,
+                    Vector3.one * 3.4f, Quaternion.identity, glow);
+                RemoveCollider(halo);
+                halo.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                Light point = CreateEmpty("Firelight", stand, Vector3.up * 2.24f).AddComponent<Light>();
+                point.type = LightType.Point;
+                point.color = new Color(1f,.52f,.19f);
+                point.range = 6.7f * scale;
+                point.intensity = 3f;
+                point.shadows = LightShadows.None;
+            }
+
+            foreach (int side in new[] { -1, 1 })
+            {
+                foreach (int end in new[] { -1, 1 })
+                {
+                    Brazier(side * 3.85f, end * 23, .92f);
+                    Brazier(side * 5.25f, end * 10.8f, .8f);
+                    Brazier(side * 17, end * 3.9f, .86f);
+                    Brazier(side * 28.6f, end * 5.7f, 1f);
+                    Brazier(side * 23.5f, end * 17, .85f);
+                }
+                Brazier(side * 4.78f, 28.95f, 1.12f);
+                Vector3 crest = new Vector3(side * 5.7f, 7.11f, 30.11f);
+                GameObject emblem = BuildBox("SunCrest",parent,crest, new Vector3(.97f,.97f,.055f),
+                    Quaternion.Euler(0,0,45), _brassMat);
+                RemoveCollider(emblem);
+                GameObject inset = BuildBox("CrestInset",parent,crest - Vector3.forward * .05f,
+                    new Vector3(.61f,.61f,.05f), Quaternion.Euler(0,0,45), _crimsonMat);
+                RemoveCollider(inset);
+            }
+        }
+
+        private static void BuildGraveyard(Transform arena, EnvironmentKit kit)
+        {
+            Transform ruins = CreateEmpty("Ruined Abbey", arena).transform;
+            foreach (int side in new[] { -1, 1 })
+            {
+                Vector3 centre = new Vector3(26.6f * side,0,23);
+                Quaternion facing = Quaternion.Euler(0, 27 * side, 0);
+                BuildEnvironmentPrefab("Broken Transept", ruins, centre, facing,
+                    new Vector3(1.72f,2.34f,2.2f), FindPrefab(kit.arches,"Wall_ArchRound_Broken"),true);
+                BuildEnvironmentPrefab("Yew", ruins, centre + new Vector3(-1.9f*side,0,2.1f),
+                    Quaternion.Euler(0,49*side,0),Vector3.one*3.7f,FindPrefab(kit.trees,"DeadTree_3"), false);
+                for (int i=0; i<6; i++)
+                {
+                    Vector3 offset = new Vector3(side * (i%3-1)*1.68f, -.04f, -2.2f - (i/3)*1.6f);
+                    BuildEnvironmentPrefab("Tombstone", ruins, centre + facing * offset,
+                        Quaternion.Euler(0,180+side*(17+i*7),i%2==0?7:-5),Vector3.one*(1.4f+.11f*i),
+                        FindPrefab(kit.rubble,i%3==1?"gravestone-broken":"gravestone-cross-large"),true);
+                }
+                CreatePointLight("Crypt Light", centre + Vector3.up * 1.3f, new Color(.13f,.84f,1f), 7, 2.3f);
+            }
+        }
+
+        private static void BuildOrchard(Transform arena, EnvironmentKit kit, System.Random random)
+        {
+            Transform root = CreateEmpty("Orchard", arena).transform;
+            Vector3[] groves =
+            {
+                new Vector3(-10,0,-20), new Vector3(11,0,-16), new Vector3(-15,0,7),
+                new Vector3(15,0,16), new Vector3(-23,0,-26), new Vector3(22,0,24),
+                new Vector3(-17,0,26), new Vector3(24,0,-7)
+            };
+            for (int i = 0; i < groves.Length; i++)
+            {
+                GameObject tree = FindPrefab(kit.trees, i % 3 == 0 ? "DeadTree_3" : "CommonTree_Autumn_" + (i % 5 + 1));
+                GameObject instance = BuildEnvironmentPrefab("Grove_" + i, root, groves[i],
+                    Quaternion.Euler(0, i * 118, 0), Vector3.one * (i % 3 == 0 ? 3.35f : 2.8f), tree, false);
+                CapsuleCollider trunk = instance.AddComponent<CapsuleCollider>();
+                trunk.center = new Vector3(0,.72f,0);
+                trunk.radius = .16f;
+                trunk.height = 1.5f;
+                for (int j = 0; j < 8; j++)
+                {
+                    Vector3 offset = Quaternion.Euler(0,j*137,0) * Vector3.forward * random.Next(6,26) * .1f;
+                    GameObject shrub = FindPrefab(kit.bushes, j % 3 == 0 ? "Flowers" : "Bush_" + random.Next(1,3));
+                    BuildEnvironmentPrefab("Understory_" + j, root, groves[i] + offset,
+                        Quaternion.Euler(0,j*79,0), Vector3.one * random.Next(4,11) * .1f, shrub, false);
+                }
+            }
         }
 
         private static void BuildPerimeterWalls(Transform parent)
@@ -227,33 +426,8 @@ namespace AdaptiveArena.EditorTools
             }
             BuildEnvironmentPrefab("Gate_North_RuinArch", parent,
                 new Vector3(0f, 0f, 31.78f), Quaternion.Euler(0f, 180f, 0f),
-                new Vector3(2.0f, 1.25f, 2.0f), arch, true);
+                new Vector3(2.0f, 1.9f, 2.0f), arch, true);
 
-            GameObject flag = FindPrefab(kit.props, "Flag_Wall2");
-            if (flag == null)
-            {
-                flag = FindPrefab(kit.props, "Flag_Wall");
-            }
-            if (flag != null)
-            {
-                BuildEnvironmentPrefab("Gate_North_Flag_L", parent,
-                    new Vector3(-4.9f, 2.6f, 31.5f), Quaternion.Euler(0f, 180f, 0f),
-                    new Vector3(1.2f, 1.2f, 1.2f), flag, false);
-                BuildEnvironmentPrefab("Gate_North_Flag_R", parent,
-                    new Vector3(4.9f, 2.6f, 31.5f), Quaternion.Euler(0f, 180f, 0f),
-                    new Vector3(1.2f, 1.2f, 1.2f), flag, false);
-            }
-
-            GameObject torch = FindPrefab(kit.props, "Torch");
-            if (torch != null)
-            {
-                BuildEnvironmentPrefab("Gate_North_Torch_L", parent,
-                    new Vector3(-4.8f, 2.0f, 31.3f), Quaternion.identity,
-                    new Vector3(1.2f, 1.2f, 1.2f), torch, false);
-                BuildEnvironmentPrefab("Gate_North_Torch_R", parent,
-                    new Vector3(4.8f, 2.0f, 31.3f), Quaternion.identity,
-                    new Vector3(1.2f, 1.2f, 1.2f), torch, false);
-            }
         }
 
         /// <summary>
@@ -484,7 +658,7 @@ namespace AdaptiveArena.EditorTools
             BuildEnvironmentPrefab("Rock_2", root, new Vector3(26f, 0f, 23f), Quaternion.Euler(0f, -15f, 0f), new Vector3(2.8f, 1.5f, 2.0f), moss4, true);
             BuildEnvironmentPrefab("Rock_3", root, new Vector3(-24f, 0f, -26f), Quaternion.Euler(0f, 40f, 0f), new Vector3(2.4f, 1.4f, 1.6f), rock6, true);
             BuildEnvironmentPrefab("Rock_4", root, new Vector3(24f, 0f, -24f), Quaternion.Euler(0f, -30f, 0f), new Vector3(2.2f, 1.3f, 1.7f), rock7, true);
-            BuildEnvironmentPrefab("Rock_5", root, new Vector3(0f, 0f, 22f), Quaternion.identity, new Vector3(2.3f, 1.2f, 2.0f), moss2, true);
+            BuildEnvironmentPrefab("Rock_5", root, new Vector3(6.1f, 0f, 22f), Quaternion.identity, new Vector3(2.3f, 1.2f, 2.0f), moss2, true);
             BuildEnvironmentPrefab("Rock_6", root, new Vector3(-28f, 0f, 6f), Quaternion.Euler(0f, 20f, 0f), new Vector3(3.0f, 1.1f, 2.8f), rock1, true);
             BuildEnvironmentPrefab("Rock_7", root, new Vector3(28f, 0f, -6f), Quaternion.Euler(0f, -20f, 0f), new Vector3(2.0f, 1.2f, 1.6f), moss6, true);
 
@@ -631,7 +805,7 @@ namespace AdaptiveArena.EditorTools
             for (int i = 0; i < positions.Length; i++)
             {
                 BuildStoneTower(kit, root, "CornerTower_" + (i + 1), positions[i],
-                    Quaternion.Euler(0f, i * 90f, 0f), 3.0f);
+                    Quaternion.Euler(0f, i * 90f, 0f), 4.2f);
             }
         }
 
@@ -894,6 +1068,11 @@ namespace AdaptiveArena.EditorTools
             {
                 RemoveColliders(instance);
             }
+            if (prefab.name.StartsWith("Wall") || prefab.name.StartsWith("Window") ||
+                prefab.name.StartsWith("Support_") || prefab.name.StartsWith("Column_"))
+            {
+                ApplyMaterial(instance, prefab.name.Contains("Overgrown") ? _mossMat : _stoneMat);
+            }
             return instance;
         }
 
@@ -908,7 +1087,7 @@ namespace AdaptiveArena.EditorTools
 
         private static void BuildGateLights()
         {
-            CreatePointLight("GateLight_North", new Vector3(0f, 4f, 30f), new Color(1f, 0.55f, 0.2f), 12f, 3f);
+            CreatePointLight("GateLight_North", new Vector3(0f, 4f, 30f), new Color(1f, 0.55f, 0.2f), 10f, 1.2f);
             CreatePointLight("GateLight_Left", new Vector3(-31.5f, 3.5f, 0f), new Color(0.35f, 0.8f, 1f), 10f, 2.2f);
             CreatePointLight("GateLight_Right", new Vector3(31.5f, 3.5f, 0f), new Color(0.35f, 0.8f, 1f), 10f, 2.2f);
         }
@@ -977,7 +1156,7 @@ namespace AdaptiveArena.EditorTools
             camGo.tag = "MainCamera";
 
             Camera camera = camGo.AddComponent<Camera>();
-            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.clearFlags = CameraClearFlags.Skybox;
             camera.backgroundColor = new Color(0.07f, 0.10f, 0.16f, 1f);
             camera.nearClipPlane = 0.1f;
             camera.farClipPlane = 250f;
@@ -1009,6 +1188,7 @@ namespace AdaptiveArena.EditorTools
             GameObject body = InstantiateCharacterVisual(PlayerVisualPath, "PlayerBody", player.transform, _playerMat, 2f);
             body.layer = _layerPlayer;
             RemoveColliders(body);
+            AddContactShade(body.transform, 1.25f);
 
             PlayerTelemetry telemetry = player.AddComponent<PlayerTelemetry>();
             PlayerMotor motor = player.AddComponent<PlayerMotor>();
@@ -1019,19 +1199,19 @@ namespace AdaptiveArena.EditorTools
             // Gun
             GameObject gunPivot = CreateEmpty("Gun", player.transform, new Vector3(0.35f, 1.2f, 0.4f));
             RangedWeapon gun = gunPivot.AddComponent<RangedWeapon>();
-            GameObject gunMesh = BuildBox("GunMesh", gunPivot.transform, new Vector3(0f, 0f, 0.25f), new Vector3(0.12f, 0.12f, 0.55f), Quaternion.identity, _gunMat);
-            gunMesh.layer = 0;
-            RemoveCollider(gunMesh);
+            Transform muzzle = BuildHandCannon(gunPivot.transform);
 
             // Sword
             GameObject swordPivot = CreateEmpty("Sword", player.transform, new Vector3(0.32f, 1.15f, 0.35f));
             MeleeWeapon sword = swordPivot.AddComponent<MeleeWeapon>();
-            GameObject blade = BuildBox("SwordBlade", swordPivot.transform, new Vector3(0f, 0f, 0.55f), new Vector3(0.06f, 0.12f, 0.9f), Quaternion.identity, _swordMat);
-            blade.layer = 0;
-            RemoveCollider(blade);
-            GameObject guard = BuildBox("SwordGuard", swordPivot.transform, new Vector3(0f, 0f, 0.1f), new Vector3(0.26f, 0.06f, 0.06f), Quaternion.identity, _swordMat);
-            guard.layer = 0;
-            RemoveCollider(guard);
+            Transform modelSword = FindBone(body.transform, "Rogue_Dagger");
+            if (modelSword == null)
+            {
+                RemoveCollider(BuildBox("SwordBlade", swordPivot.transform, new Vector3(0,0,.55f),
+                    new Vector3(.06f,.12f,.9f), Quaternion.identity, _swordMat));
+                RemoveCollider(BuildBox("SwordGuard", swordPivot.transform, new Vector3(0,0,.1f),
+                    new Vector3(.26f,.06f,.06f), Quaternion.identity, _swordMat));
+            }
 
             WeaponSwitcher switcher = player.AddComponent<WeaponSwitcher>();
 
@@ -1046,7 +1226,7 @@ namespace AdaptiveArena.EditorTools
             SetFloat(health, "maxHealth", 100f);
 
             SetRef(gun, "aimCamera", cameraTransform);
-            SetRef(gun, "muzzle", gunPivot.transform);
+            SetRef(gun, "muzzle", muzzle);
             SetInt(gun, "hitMask", _rangedMask);
             SetString(gun, "displayName", "Gun");
             SetFloat(gun, "damage", 25f);
@@ -1074,7 +1254,6 @@ namespace AdaptiveArena.EditorTools
             SetRef(animation, "weaponSwitcher", switcher);
             SetBool(sword, "proceduralSwing", false);
 
-            Transform modelSword = FindBone(body.transform, "Warrior_Sword");
             if (modelSword != null)
             {
                 SetRef(animation, "modelSword", modelSword.gameObject);
@@ -1097,10 +1276,81 @@ namespace AdaptiveArena.EditorTools
                 Debug.LogWarning("[ArenaBuilder] Player hand bone not found; weapons stay on the player root.");
             }
 
+            BuildCombatFeedback(player, motor, health, gun, sword, muzzle);
+
             // Only the gun should start active; the switcher re-equips at runtime too.
             swordPivot.SetActive(false);
 
             return player;
+        }
+
+        private static void AddContactShade(Transform parent, float diameter)
+        {
+            GameObject shade = BuildPrimitive(PrimitiveType.Quad, "Contact Shade", parent, Vector3.zero,
+                new Vector3(diameter, diameter * .8f, 1f), Quaternion.Euler(90, 0, 0),
+                ScenicMaterial("M_ContactShade", "Contact Shade"));
+            RemoveCollider(shade);
+            shade.layer = parent.gameObject.layer;
+            shade.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
+        private static void BuildCombatFeedback(GameObject player, PlayerMotor motor, PlayerHealth health,
+            RangedWeapon gun, MeleeWeapon sword, Transform muzzle)
+        {
+            CombatFeedback feedback = player.AddComponent<CombatFeedback>();
+            AudioSource effects = player.AddComponent<AudioSource>();
+            effects.playOnAwake = false;
+            AudioSource wind = player.AddComponent<AudioSource>();
+            wind.playOnAwake = false;
+            wind.loop = true;
+            Light flash = muzzle.gameObject.AddComponent<Light>();
+            flash.color = new Color(1,.64f,.22f);
+            flash.range = 3.5f;
+            flash.intensity = 4f;
+            flash.enabled = false;
+            // World-space sparks keep travelling when the player moves or swaps weapons.
+            ParticleSystem sparks = CreateEmpty("Hit Sparks", player.transform).AddComponent<ParticleSystem>();
+            sparks.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = sparks.main;
+            main.playOnAwake = false;
+            main.loop = false;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.startSpeed = new ParticleSystem.MinMaxCurve(1.6f, 4.6f);
+            main.startLifetime = new ParticleSystem.MinMaxCurve(.09f, .27f);
+            main.startSize = new ParticleSystem.MinMaxCurve(.028f, .085f);
+            main.gravityModifier = .65f;
+            var emission = sparks.emission;
+            emission.enabled = false;
+            var shape = sparks.shape;
+            shape.shapeType = ParticleSystemShapeType.Sphere;
+            shape.radius = .06f;
+            sparks.GetComponent<ParticleSystemRenderer>().sharedMaterial = _glowWarm;
+            SetRef(feedback, "gun", gun);
+            SetRef(feedback, "sword", sword);
+            SetRef(feedback, "motor", motor);
+            SetRef(feedback, "health", health);
+            SetRef(feedback, "flash", flash);
+            SetRef(feedback, "sparks", sparks);
+            SetRef(feedback, "effects", effects);
+            SetRef(feedback, "wind", wind);
+        }
+
+        private static Transform BuildHandCannon(Transform grip)
+        {
+            Quaternion barrel = Quaternion.Euler(90,0,0);
+            RemoveCollider(BuildBox("Stock", grip, new Vector3(0, .04f, .06f),
+                new Vector3(.115f, .14f, .35f), Quaternion.identity, _barkMat));
+            RemoveCollider(BuildBox("Grip", grip, new Vector3(0, -.055f, -.02f),
+                new Vector3(.09f,.24f,.10f), Quaternion.Euler(-18,0,0), _barkMat));
+            RemoveCollider(BuildCylinder("Barrel", grip, new Vector3(0,.127f,.255f),
+                new Vector3(.127f,.31f,.127f), barrel, _gunMat));
+            foreach (float z in new[] { .025f, .19f, .52f })
+                RemoveCollider(BuildCylinder("Band", grip, new Vector3(0,.127f,z),
+                    new Vector3(.164f,.026f,.164f), barrel, _brassMat));
+            RemoveCollider(BuildBox("Sight", grip, new Vector3(0,.225f,.52f),
+                new Vector3(.025f,.055f,.05f), Quaternion.identity, _brassMat));
+            foreach (Transform part in grip) part.gameObject.layer = grip.gameObject.layer;
+            return CreateEmpty("Muzzle", grip, new Vector3(0,.127f,.575f)).transform;
         }
 
         private static GameObject InstantiateCharacterVisual(
@@ -1199,6 +1449,7 @@ namespace AdaptiveArena.EditorTools
             GameObject visual = InstantiateCharacterVisual(EnemyVisualPath, "EnemyBody", temp.transform, _enemyMat, 2f);
             visual.layer = _layerEnemy;
             RemoveColliders(visual);
+            AddContactShade(visual.transform, 1.7f);
 
             GameObject eyePoint = CreateEmpty("EyePoint", temp.transform, new Vector3(0f, 1.6f, 0.2f));
 
@@ -1223,7 +1474,7 @@ namespace AdaptiveArena.EditorTools
             return prefab;
         }
 
-        private static EnemySpawner BuildEnemySpawner(Transform leftSpawn, Transform rightSpawn, GameObject enemyPrefab, Transform[] waypoints)
+        private static EnemySpawner BuildEnemySpawner(Transform leftSpawn, Transform rightSpawn, GameObject enemyPrefab, Transform[] waypoints, Transform player)
         {
             GameObject go = CreateEmpty("EnemySpawner", null);
             EnemySpawner spawner = go.AddComponent<EnemySpawner>();
@@ -1231,6 +1482,7 @@ namespace AdaptiveArena.EditorTools
             SetRef(spawner, "enemyPrefab", enemyPrefab);
             SetRef(spawner, "leftSpawn", leftSpawn);
             SetRef(spawner, "rightSpawn", rightSpawn);
+            SetRef(spawner, "player", player);
 
             Object[] waypointObjects = new Object[waypoints.Length];
             for (int i = 0; i < waypoints.Length; i++)
@@ -1266,47 +1518,58 @@ namespace AdaptiveArena.EditorTools
                 : WaveDefinition.CreateDefaultProgression();
             SetWaveDefinitions(manager, config);
 
+            // Keep tuning outside the generated scene so rebuilds preserve Inspector edits.
+            const string tuningPath = "Assets/_Project/Data/PlaystyleSettings.asset";
+            var tuning = AssetDatabase.LoadAssetAtPath<PlaystyleSettings>(tuningPath);
+            if (!tuning)
+            {
+                tuning = ScriptableObject.CreateInstance<PlaystyleSettings>();
+                AssetDatabase.CreateAsset(tuning, tuningPath);
+            }
+
+            var profiler = go.AddComponent<PlaystyleProfiler>();
+            SetRef(profiler, "waves", manager);
+            SetRef(profiler, "telemetrySource", player.GetComponent<PlayerTelemetry>());
+            SetRef(profiler, "gun", player.GetComponentInChildren<RangedWeapon>(true));
+            SetRef(profiler, "sword", player.GetComponentInChildren<MeleeWeapon>(true));
+            SetRef(profiler, "settings", tuning);
+
             if (hud != null)
             {
                 SetRef(hud, "waveManager", manager);
+                SetRef(hud, "profiler", profiler);
             }
 
             return manager;
         }
 
         /// <summary>
-        /// Reads the WaveManager configuration from the scene that is about to
-        /// be regenerated. Returns null when the scene is not loaded or has no
-        /// configuration yet.
+        /// Preserve an open scene's Inspector values, or read the saved scene in batch mode.
         /// </summary>
         private static WaveDefinition[] CaptureWaveConfiguration()
         {
-            Scene active = EditorSceneManager.GetActiveScene();
-            if (!active.IsValid() || active.path != ScenePath)
+            Scene arena = SceneManager.GetSceneByPath(ScenePath);
+            bool temporary = !arena.isLoaded;
+            if (temporary)
             {
+                if (AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath) == null) return null;
+                arena = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Additive);
+            }
+            try
+            {
+                foreach (GameObject root in arena.GetRootGameObjects())
+                {
+                    WaveManager manager = root.GetComponentInChildren<WaveManager>(true);
+                    if (manager != null) return manager.GetWaveDefinitionsCopy();
+                }
                 return null;
             }
-
-            GameObject[] roots = active.GetRootGameObjects();
-            for (int i = 0; i < roots.Length; i++)
+            finally
             {
-                WaveManager manager = roots[i].GetComponentInChildren<WaveManager>(true);
-                if (manager == null) continue;
-
-                WaveDefinition[] copy = manager.GetWaveDefinitionsCopy();
-                if (copy != null && copy.Length > 0)
-                {
-                    return copy;
-                }
+                if (temporary) EditorSceneManager.CloseScene(arena, true);
             }
-
-            return null;
         }
 
-        /// <summary>
-        /// Writes wave definitions through SerializedObject because
-        /// WaveDefinition is a plain serializable class, not an asset.
-        /// </summary>
         private static void SetWaveDefinitions(WaveManager manager, WaveDefinition[] definitions)
         {
             SerializedObject so = new SerializedObject(manager);
@@ -1335,6 +1598,14 @@ namespace AdaptiveArena.EditorTools
         // HUD
         // ------------------------------------------------------------------
 
+        private static void HudPlate(RectTransform parent, string name, Vector2 anchor, Vector2 offset,
+            Vector2 size, Color colour)
+        {
+            RectTransform rect = NewUi(name, parent);
+            SetRect(rect, anchor, anchor, anchor, offset, size);
+            AddImage(rect, colour).raycastTarget = false;
+        }
+
         private static HUDController BuildHud(GameObject player, Camera camera)
         {
             PlayerHealth health = player.GetComponent<PlayerHealth>();
@@ -1353,14 +1624,21 @@ namespace AdaptiveArena.EditorTools
             RectTransform canvasRt = canvasGo.GetComponent<RectTransform>();
             Font font = GetFont();
 
+            Color backing = new Color(.045f, .055f, .082f, .84f);
+            Color trim = new Color(.95f, .69f, .31f);
+            HudPlate(canvasRt, "Wave Panel", Vector2.one, new Vector2(-24,-24), new Vector2(242,100), backing);
+            HudPlate(canvasRt, "Wave Trim", Vector2.one, new Vector2(-24,-24), new Vector2(4,100), trim);
+            HudPlate(canvasRt, "Vitals", Vector2.zero, new Vector2(24,24), new Vector2(346,91), backing);
+            HudPlate(canvasRt, "Vitals Trim", Vector2.zero, new Vector2(24,24), new Vector2(4,91), trim);
+
             // Health bar (bottom-left).
             RectTransform healthBgRt = NewUi("Health Bar BG", canvasRt);
-            SetRect(healthBgRt, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(30f, 30f), new Vector2(340f, 28f));
+            SetRect(healthBgRt, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(45f, 41f), new Vector2(306f, 24f));
             Image healthBg = AddImage(healthBgRt, new Color(0.05f, 0.05f, 0.05f, 0.8f));
 
             RectTransform healthFillRt = NewUi("Health Fill", healthBgRt);
             SetStretch(healthFillRt, new Vector2(3f, 3f), new Vector2(-3f, -3f));
-            Image healthFill = AddImage(healthFillRt, new Color(0.30f, 0.80f, 0.35f, 1f));
+            Image healthFill = AddImage(healthFillRt, new Color(.74f,.18f,.13f,1f));
             healthFill.type = Image.Type.Filled;
             healthFill.fillMethod = Image.FillMethod.Horizontal;
             healthFill.fillOrigin = (int)Image.OriginHorizontal.Left;
@@ -1372,8 +1650,8 @@ namespace AdaptiveArena.EditorTools
 
             // Weapon label (above health bar).
             RectTransform weaponRt = NewUi("Weapon Text", canvasRt);
-            SetRect(weaponRt, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(32f, 64f), new Vector2(340f, 28f));
-            Text weaponText = AddText(weaponRt, "Weapon: Gun", 20, TextAnchor.LowerLeft, Color.white, font);
+            SetRect(weaponRt, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(45f, 75f), new Vector2(340f, 28f));
+            Text weaponText = AddText(weaponRt, "Gun", 23, TextAnchor.LowerLeft, trim, font);
 
             // Control hints (bottom-right).
             RectTransform hintsRt = NewUi("Hints Text", canvasRt);
@@ -1381,14 +1659,30 @@ namespace AdaptiveArena.EditorTools
             Text hintsText = AddText(hintsRt, "", 16, TextAnchor.LowerRight, new Color(1f, 1f, 1f, 0.85f), font);
 
             // Telemetry readout (top-left).
-            RectTransform telemetryRt = NewUi("Telemetry Text", canvasRt);
-            SetRect(telemetryRt, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(30f, -30f), new Vector2(460f, 220f));
-            Text telemetryText = AddText(telemetryRt, "", 18, TextAnchor.UpperLeft, new Color(0.8f, 0.95f, 1f, 0.95f), font);
+            Vector2 topLeft = new Vector2(0, 1);
+            RectTransform telemetryPanel = NewUi("Telemetry Panel", canvasRt);
+            SetRect(telemetryPanel, topLeft, topLeft, topLeft, new Vector2(24, -24), new Vector2(368, 252));
+            AddImage(telemetryPanel, backing);
+            HudPlate(telemetryPanel, "Telemetry Trim", topLeft, Vector2.zero, new Vector2(4, 252), trim);
+            RectTransform telemetryRt = NewUi("Telemetry Text", telemetryPanel);
+            SetRect(telemetryRt, topLeft, topLeft, topLeft, new Vector2(20, -14), new Vector2(336, 226));
+            Text telemetryText = AddText(telemetryRt, "", 18, TextAnchor.UpperLeft, new Color(.89f, .94f, 1f), font);
+            telemetryPanel.gameObject.SetActive(false);
 
             // Crosshair (centre).
             RectTransform crossRt = NewUi("Crosshair", canvasRt);
-            SetRect(crossRt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(8f, 8f));
-            AddImage(crossRt, new Color(1f, 1f, 1f, 0.85f));
+            SetRect(crossRt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(4f, 4f));
+            AddImage(crossRt, Color.white);
+            for (int i = 0; i < 4; i++)
+            {
+                Quaternion turn = Quaternion.Euler(0, 0, 90 * i);
+                RectTransform stroke = NewUi("Reticle", crossRt);
+                Vector2 middle = Vector2.one * .5f;
+                SetRect(stroke, middle, middle, middle, turn * Vector3.up * 13, new Vector2(2, 8));
+                stroke.localRotation = turn;
+                AddImage(stroke, Color.white);
+                stroke.gameObject.AddComponent<Outline>().effectColor = new Color(0,0,0,.75f);
+            }
 
             // Enemy health (top-centre).
             RectTransform enemyGroupRt = NewUi("Enemy Health Group", canvasRt);
@@ -1410,16 +1704,16 @@ namespace AdaptiveArena.EditorTools
 
             // Wave progress (top-right).
             RectTransform waveRt = NewUi("Wave Text", canvasRt);
-            SetRect(waveRt, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-30f, -30f), new Vector2(320f, 40f));
+            SetRect(waveRt, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-46f, -36f), new Vector2(320f, 40f));
             Text waveText = AddText(waveRt, "WAVE -", 30, TextAnchor.UpperRight, new Color(1f, 0.86f, 0.55f, 1f), font);
 
             RectTransform enemiesRt = NewUi("Enemies Text", canvasRt);
-            SetRect(enemiesRt, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-30f, -76f), new Vector2(320f, 30f));
+            SetRect(enemiesRt, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-46f, -78f), new Vector2(320f, 30f));
             Text enemiesText = AddText(enemiesRt, "Enemies: 0", 22, TextAnchor.UpperRight, Color.white, font);
 
             // Wave announcements (centre).
             RectTransform announcementRt = NewUi("Announcement Text", canvasRt);
-            SetRect(announcementRt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 150f), new Vector2(900f, 90f));
+            SetRect(announcementRt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 320f), new Vector2(900f, 90f));
             Text announcementText = AddText(announcementRt, "", 48, TextAnchor.MiddleCenter, new Color(1f, 0.82f, 0.4f, 1f), font);
 
             // Death panel (centre).
@@ -1469,6 +1763,7 @@ namespace AdaptiveArena.EditorTools
             SetRef(hud, "enemyHealthFill", enemyFill);
             SetRef(hud, "enemyHealthText", enemyText);
             SetRef(hud, "hintsText", hintsText);
+            SetRef(hud, "telemetryPanel", telemetryPanel.gameObject);
             SetRef(hud, "telemetryText", telemetryText);
             SetRef(hud, "waveText", waveText);
             SetRef(hud, "enemiesText", enemiesText);
@@ -1520,62 +1815,41 @@ namespace AdaptiveArena.EditorTools
         private static void ConfigureLighting()
         {
             GameObject lightGo = CreateEmpty("Moonlight", null, new Vector3(0f, 12f, 0f));
-            lightGo.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
-
+            lightGo.transform.rotation = Quaternion.Euler(28f, 150f, 0f);
             Light light = lightGo.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.color = new Color(0.68f, 0.78f, 0.95f);
-            light.intensity = 1.25f;
+            light.color = new Color(.49f, .69f, 1f);
+            light.intensity = .98f;
             light.shadows = LightShadows.Soft;
-            light.shadowStrength = 0.7f;
-
+            light.shadowStrength = .84f;
+            light.shadowBias = .025f;
+            light.shadowNormalBias = .23f;
+            RenderSettings.sun = light;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.30f, 0.38f, 0.52f);
-            RenderSettings.ambientEquatorColor = new Color(0.20f, 0.24f, 0.30f);
-            RenderSettings.ambientGroundColor = new Color(0.10f, 0.10f, 0.09f);
-            RenderSettings.ambientIntensity = 1.15f;
-
+            RenderSettings.ambientSkyColor = new Color(.38f, .49f, .73f);
+            RenderSettings.ambientEquatorColor = new Color(.29f, .35f, .54f);
+            RenderSettings.ambientGroundColor = new Color(.19f, .15f, .24f);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogDensity = 0.005f;
-            RenderSettings.fogColor = new Color(0.10f, 0.13f, 0.18f);
-
-            RenderSettings.sun = light;
-            RenderSettings.skybox = EnsureSkyboxMaterial();
+            RenderSettings.fogDensity = .0092f;
+            RenderSettings.fogColor = new Color(.16f, .23f, .41f);
+            RenderSettings.skybox = ScenicMaterial("M_Sky_Twilight", "Highland Sky");
         }
 
-        private static Material EnsureSkyboxMaterial()
+        private static Material ScenicMaterial(string name, string shaderName)
         {
-            const string skyboxPath = MaterialFolder + "/M_Sky_Twilight.mat";
-            Material skybox = AssetDatabase.LoadAssetAtPath<Material>(skyboxPath);
-
-            Shader shader = Shader.Find("Skybox/Procedural");
-            if (shader == null)
+            string path = MaterialFolder + "/" + name + ".mat";
+            Shader shader = Shader.Find("AdaptiveArena/" + shaderName);
+            if (shader == null) throw new System.InvalidOperationException("Missing shader " + shaderName);
+            Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material == null)
             {
-                Debug.LogWarning("[ArenaBuilder] Procedural skybox shader missing; using solid camera background.");
-                return null;
+                material = new Material(shader);
+                AssetDatabase.CreateAsset(material, path);
             }
-
-            if (skybox == null)
-            {
-                skybox = new Material(shader);
-                AssetDatabase.CreateAsset(skybox, skyboxPath);
-            }
-
-            skybox.shader = shader;
-            skybox.SetFloat("_AtmosphereThickness", 1.1f);
-            skybox.SetColor("_SkyTint", new Color(0.35f, 0.45f, 0.65f));
-            skybox.SetColor("_GroundColor", new Color(0.08f, 0.09f, 0.12f));
-            skybox.SetFloat("_Exposure", 1.15f);
-            skybox.SetFloat("_SunDisk", 0f);
-            skybox.SetFloat("_SunSize", 0.02f);
-            skybox.SetFloat("_SunSizeConvergence", 8f);
-            skybox.DisableKeyword("_SUNDISK_SIMPLE");
-            skybox.DisableKeyword("_SUNDISK_HIGH_QUALITY");
-            skybox.EnableKeyword("_SUNDISK_NONE");
-
-            EditorUtility.SetDirty(skybox);
-            return skybox;
+            material.shader = shader;
+            EditorUtility.SetDirty(material);
+            return material;
         }
 
         private static void CreatePointLight(string name, Vector3 position, Color color, float range, float intensity)
@@ -1611,11 +1885,13 @@ namespace AdaptiveArena.EditorTools
 
         private static void EnsureMaterials()
         {
-            _groundMat = MakeMaterial("M_Arena_Ground", new Color(0.28f, 0.33f, 0.22f), 0.08f, 0f);
-            _stoneMat = MakeMaterial("M_Arena_Stone", new Color(0.52f, 0.52f, 0.50f), 0.12f, 0f);
-            _mossMat = MakeMaterial("M_Arena_MossStone", new Color(0.38f, 0.46f, 0.30f), 0.10f, 0f);
+            _brassMat = MakeMaterial("M_Brass", new Color(.95f,.57f,.19f), .36f, .36f);
+            _crimsonMat = MakeMaterial("M_Crimson", new Color(.72f,.09f,.055f), .12f, 0);
+            _groundMat = ScenicMaterial("M_Arena_Ground", "Courtyard");
+            _stoneMat = MakeMaterial("M_Arena_Stone", new Color(0.58f, 0.55f, 0.53f), 0.12f, 0f);
+            _mossMat = MakeMaterial("M_Arena_MossStone", new Color(0.47f, 0.48f, 0.42f), 0.10f, 0f);
             _wallMat = MakeMaterial("M_Arena_Wall", new Color(0.30f, 0.30f, 0.33f), 0.10f, 0f);
-            _gateMat = MakeMaterial("M_Arena_Gate", new Color(0.28f, 0.28f, 0.31f), 0.12f, 0f);
+            _gateMat = MakeMaterial("M_Arena_Gate", new Color(0.18f, 0.26f, 0.35f), 0.12f, 0f);
             _glowWarm = MakeMaterial("M_Arena_GlowWarm", new Color(1f, 0.58f, 0.22f), 0.3f, 0f, new Color(1f, 0.50f, 0.12f));
             _glowCool = MakeMaterial("M_Arena_GlowCool", new Color(0.32f, 0.82f, 1f), 0.3f, 0f, new Color(0.12f, 0.65f, 1f));
             _playerMat = MakeMaterial("M_Player", new Color(0.28f, 0.48f, 0.88f), 0.3f, 0.1f);
@@ -1625,7 +1901,7 @@ namespace AdaptiveArena.EditorTools
             _barkMat = MakeMaterial("M_TreeBark", new Color(0.30f, 0.22f, 0.15f), 0.05f, 0f);
             _leafMat = MakeMaterial("M_TreeLeaves", new Color(0.22f, 0.40f, 0.24f), 0.05f, 0f);
             _rockMat = MakeMaterial("M_Rock", new Color(0.40f, 0.40f, 0.40f), 0.08f, 0f);
-            _ruinTowerMat = MakeMaterial("M_RuinTower", new Color(0.34f, 0.35f, 0.38f), 0.12f, 0f);
+            _ruinTowerMat = MakeMaterial("M_RuinTower", new Color(0.80f, 0.77f, 0.73f), 0.12f, 0f);
             Texture towerTexture = AssetDatabase.LoadAssetAtPath<Texture>(
                 "Assets/ThirdParty/Kenney/CastleKit/Models/FBX format/Textures/colormap.png");
             if (towerTexture != null)
@@ -1761,6 +2037,9 @@ namespace AdaptiveArena.EditorTools
             label.horizontalOverflow = HorizontalWrapMode.Overflow;
             label.verticalOverflow = VerticalWrapMode.Overflow;
             label.raycastTarget = false;
+            Shadow shadow = rt.gameObject.AddComponent<Shadow>();
+            shadow.effectColor = new Color(.035f,.025f,.05f,.92f);
+            shadow.effectDistance = new Vector2(1.5f,-1.5f);
             return label;
         }
 

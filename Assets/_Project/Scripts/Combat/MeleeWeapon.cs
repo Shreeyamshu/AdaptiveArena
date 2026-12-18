@@ -50,8 +50,9 @@ namespace AdaptiveArena.Combat
                     ? (contact - centre).normalized
                     : Vector3.up;
 
-                damageable.TakeDamage(damage, contact, normal, gameObject);
                 telemetry?.RecordMeleeHit(distance);
+                damageable.TakeDamage(damage, contact, normal, gameObject);
+                ReportImpact(contact);
             }
 
             if (proceduralSwing && swordModel != null && !_swinging)

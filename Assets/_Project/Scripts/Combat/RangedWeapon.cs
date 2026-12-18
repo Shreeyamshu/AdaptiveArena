@@ -77,8 +77,10 @@ namespace AdaptiveArena.Combat
                 if (damageable != null && damageable.IsAlive)
                 {
                     float distance = Vector3.Distance(transform.root.position, damageable.Transform.position);
-                    damageable.TakeDamage(damage, hit.point, hit.normal, gameObject);
+                    // A fatal hit can synchronously complete the wave and snapshot the run.
                     telemetry?.RecordRangedHit(distance);
+                    damageable.TakeDamage(damage, hit.point, hit.normal, gameObject);
+                    ReportImpact(hit.point);
                 }
             }
 

@@ -1,14 +1,8 @@
-# Adaptive Arena — Phase 2 (Wave Survival + Character Visuals)
+# Adaptive Arena — Phase 3 (Playstyle profiling)
 
-Adaptive Arena is a wave-based survival prototype. This repository currently contains
-**Phase 1 (foundation), Phase 1.5 (environment polish) and Phase 2 (waves + characters)**:
-a ruined 64 x 64 arena, a third-person player (with an optional first-person view) carrying a
-gun and a sword, a telemetry component that records the player's combat behaviour, and an
-imported low-poly Warrior player fighting imported Orc enemies across a configurable 3-5 wave
-survival run with intermissions, a run summary and restart.
-
-> Phase 2 contains **no boss, no adaptive AI and no extra enemy varieties**. Telemetry is
-> still recorded only; consuming it is Phase 3.
+Fight three to five waves of melee Demons in a moonlit mountain fortress. The Rogue carries
+a hand cannon and a dagger in the Sword slot. The shoulder camera switches to first person with `V`.
+Phase 3 profiles each completed wave. Enemy tactics and wave composition remain fixed.
 
 For the implementation write-up (asset provenance, script inventory, design rationale,
 and viva questions) see [`VIVA_NOTES.md`](VIVA_NOTES.md).
@@ -48,14 +42,36 @@ an upgrade prompt; the project was authored and verified against 58f1.
 | `2` | Equip Sword |
 | `Mouse Wheel` | Cycle Gun ↔ Sword |
 | `V` | Toggle first-person / third-person camera |
+| `F3` | Toggle live telemetry and the last completed wave’s profile (hidden at startup) |
 | `Esc` | Release cursor (click to re-lock) |
 | `R` | Restart the run while dead/complete, otherwise reset telemetry |
 
-The HUD shows player health, equipped weapon, crosshair, live telemetry, the health of the
+The HUD shows player health, equipped weapon, crosshair, optional telemetry, the health of the
 enemy under the crosshair, plus the wave counter/total, enemies remaining, wave/intermission
 announcements, the intermission countdown, and the death/RunComplete panels.
 
 ---
+
+## Phase 3 playstyle profile
+
+Press `F3` and finish a wave. The first lines are live run totals. The last lines
+report the **last completed wave**. A wave needs six shots or swings to qualify.
+On the first qualifying wave, gun-only play gives Ranged, sword-only play gives
+Melee, and comparable time using both weapons gives Balanced.
+
+- Each attempt contributes that weapon's cooldown. The ranged share is gun time
+  divided by total weapon time. With the current cooldowns, 11 shots and 5 swings
+  each contribute 2.75 seconds, giving 50% ranged. This estimates use from attacks.
+- After the first qualifying wave, the score retains 60% of its previous value and
+  takes 40% from the new wave. A weapon becomes dominant at 70% and stays dominant
+  down to 60%. Otherwise the style is Balanced.
+- Confidence measures sample size. It reaches 50% at six attacks and 100% at twelve.
+  A sparse wave reports insufficient data and leaves the last qualified score intact.
+- Intermission activity and unfinished waves are excluded. Pressing `R` during a
+  wave clears the history and discards the partial wave. A new run starts fresh.
+- Edit `Assets/_Project/Data/PlaystyleSettings.asset` in the Inspector to tune
+  minimum attacks, dominance, hysteresis and new-wave weight. Rebuilding the arena
+  reuses this asset. No personal data is collected or transmitted.
 
 ## What Phase 1 Implements
 
@@ -119,12 +135,12 @@ See [`THIRD_PARTY_ASSETS.md`](THIRD_PARTY_ASSETS.md) for licences and provenance
   the on-screen Restart button or `R` resets health, position, telemetry and counters
   **without reloading the scene**. `R` restarts only while dead/complete; otherwise it resets
   telemetry.
-- **Imported characters** — one Quaternius **Warrior** (player) and one Quaternius **Orc**
+- **Imported characters** — one Quaternius **Rogue** (player) and one Quaternius **Demon**
   (enemy) with Idle/Walk/Run, attack and Death animations, driven by generated Animator
   Controllers with root motion disabled. Player visuals are rooted at `PlayerBody` (so
   first-person hiding still works); enemy visuals at `EnemyBody`.
-- **Hand attachments** — the existing gun/sword pivots are parented to the Warrior's
-  `Weapon.R` grip (with bone-scale compensation); the model's own sword is shown only while
+- **Hand attachments** — the existing gun/sword pivots are parented to the Rogue's
+  `Weapon.R` grip (with bone-scale compensation); the model's own dagger is shown only while
   the sword is equipped. Weapon switching, detection, damage and telemetry are unchanged.
 - **HUD** — Phase 1.5 style extended with wave/total, enemies remaining, announcements,
   intermission countdown, death panel and RunComplete stats/restart.
@@ -133,10 +149,30 @@ See [`THIRD_PARTY_ASSETS.md`](THIRD_PARTY_ASSETS.md) for licences and provenance
   Inspector-edited wave configuration across rebuilds and only initialises defaults when the
   array is missing/empty.
 
-**Animation clips used:** Warrior `Idle`, `Walk`, `Run`, `Sword_Attack` (sword), `Punch`
-(gun attack), `Death`; Orc `Idle`, `Walk`, `Run`, `Punch` (attack), `Death`.
+The Rogue and Demon loop `Idle`, `Walk` and `Run`. The Rogue uses `Dagger_Attack`
+for Sword, `Punch` for Gun and `RecieveHit` for damage (source spelling). The Demon
+uses `Weapon` and `HitReact`. Both return to locomotion after these actions.
+A lethal hit selects `Death` until the next life.
 
 ---
+
+## Phase 2.5 additions
+
+- The central compass marks the crossing of the two stone lanes. Red standards, a pair of
+  braziers and the boarded gate mark north. The side alcoves retain their blue lights.
+- `ArenaBuilder` assembles the gatehouse, arcades, groves, cover and distant forest.
+  `HighlandLandscape` builds two decorative meshes for the ridges and ground cover.
+  The terrain shader shades the original walkable slab in world space.
+- The shoulder camera checks the full offset for obstructions. The Rogue uses the
+  imported dagger and a brass-banded gun with muzzle flash. `CombatFeedback` supplies
+  impact particles, wind, weapon and hit sounds. Footsteps alternate between four
+  variations each on grass and paving, with a quicker cadence when sprinting.
+- A starry sky, cool fog and 22 fire baskets light the routes. The northeast and
+  northwest corners have broken abbey arches, dead trees and leaning graves.
+- The spawner tries the other alcove if its first choice lacks nearby NavMesh or is
+  within five metres of the player. A blocked pair retries after 0.25 seconds.
+- Zero-duration breaks advance immediately. Hits register before the run summary.
+  Melee accuracy counts swings that connected, while hit totals count distinct targets per swing.
 
 ## Project Layout
 
@@ -154,7 +190,7 @@ Assets/_Project/
     Environment/                  559 generated CC0 wrappers (5 kit folders)
   Materials/                      Generated arena/character/weapon materials
   Scripts/
-    Player/   PlayerMotor, ThirdPersonCamera, PlayerHealth, PlayerAnimationAdapter
+    Player/   PlayerMotor, ThirdPersonCamera, PlayerHealth, PlayerAnimationAdapter, CombatFeedback
     Combat/   IDamageable, WeaponBase, RangedWeapon, MeleeWeapon, WeaponSwitcher
     Enemies/  EnemyHealth, BasicEnemy, EnemySpawner, EnemyAnimationAdapter
     AI/       IEnemyState, EnemyStateMachine, PatrolState, ChaseState,
@@ -164,6 +200,8 @@ Assets/_Project/
     Data/     PlayerTelemetry, EnvironmentKit, WaveDefinition
     Managers/ GameManager, WaveManager
   Editor/
+    ArenaReview.cs                Render arena views and test routes, cameras and combat
+    HighlandLandscape.cs          Generate scenery meshes
     ArenaBuilder.cs               Rebuilds the scene/prefabs/materials/NavMesh + Phase 2 wiring
     CharacterAssetBuilder.cs      Builds character materials, controllers and visual prefabs
     EnvironmentAssetBuilder.cs    Rebuilds the 559 wrappers + EnvironmentKit catalog
@@ -188,7 +226,7 @@ Layers used: `Player` (8), `Enemy` (9), `Environment` (10).
   materials and baked NavMesh. *Warning: overwrites generated assets.*
 - **Adaptive Arena -> Rebuild Environment Wrappers** - rebuilds the 559 wrapper prefabs and
   `EnvironmentKit.asset` from `Assets/ThirdParty/` (batch: `EnvironmentAssetBuilder.BuildBatch`).
-- **Adaptive Arena → Build Phase 2 Character Assets** — reimports the selected Warrior/Orc
+- **Adaptive Arena → Build Phase 2 Character Assets** — reimports the selected Rogue/Demon
   files and rebuilds the Animator Controllers + visual prefabs (batch:
   `CharacterAssetBuilder.BuildBatch`).
 - **Adaptive Arena → Validate Phase 2 Scene** — static checks for wave systems, references,
@@ -224,6 +262,67 @@ The Phase 1 `Phase1Validator`/`PlayModeSmokeTest` are kept unchanged as historic
 intentionally fail against Phase 2 (they assert the removed prototype spawner and exactly
 2 enemies).
 
+### Phase 3 verification
+
+Use the same `$unity` and `$project` above. Run each process to completion before
+starting another. Keep the Phase 2 checks as regression tests.
+
+```powershell
+& $unity -batchmode -nographics -quit -projectPath $project `
+  -executeMethod AdaptiveArena.EditorTools.Phase3Validator.ValidateBatch `
+  -logFile .\profile-validate.log
+& $unity -batchmode -nographics -projectPath $project `
+  -executeMethod AdaptiveArena.EditorTools.Phase3SmokeTest.RunBatch `
+  -logFile .\profile-play.log
+```
+
+Look for `PHASE3_VALIDATION_PASS` and `PHASE3_SMOKE_PASS`. The validator checks
+scene wiring, the reader interface, enemy isolation and synthetic wave measurements.
+The Play Mode test uses the generated scene, temporary default profile tuning,
+five short waves and stationary targets. Real weapons and health events drive the
+counters. The test also restarts and combines four gunshots with two sword swings
+to check a Balanced result. Neither test saves changes to designer tuning or the scene.
+To capture the mixed profile, omit `-nographics` from the Phase 3 smoke command and
+add `-reviewDir "$env:TEMP\Arena3A"`. Unity writes `profile.png` to that directory.
+
+### Phase 2.5 visual and combat review
+
+Run Unity commands sequentially with the editor closed. For a full rebuild, run the
+character builder first, then `AdaptiveArena.EditorTools.ArenaBuilder.BuildArenaBatch`
+with the same batch flags and a separate log. Follow with the two checks above.
+For the graphics review, use a graphics device and allow Play Mode to exit itself.
+
+```powershell
+& $unity -batchmode -projectPath $project `
+  -executeMethod AdaptiveArena.EditorTools.ArenaReview.CaptureBatch `
+  -duelPreview -reviewDir "$env:TEMP\ArenaReview" -logFile "$env:TEMP\ArenaReview.log"
+```
+
+Look for `ARENA_REVIEW_PASS`. The review renders the startup HUD on the game camera,
+then five environment views. It checks navigation, stages a two-Demon encounter
+and captures the exchange. It also exercises movement clips, attacks, hit reactions
+and recovery before checking the rest of the temporary combat scenario.
+The scene on disk retains its regular wave definitions. The review exports a WAV of
+four stone steps followed by four grass steps. The optional `-duelPreview` flag adds
+a silent 4.5-second MP4 staged with the two visual prefabs and their controllers.
+That clip demonstrates their poses and uses scripted timing. The combat checks
+above use the gameplay components.
+
+### Phase 3 results, 2026-12-18
+
+Unity passed 31 profile validation checks and 22 Play Mode checks with graphics
+and again headlessly. The existing Phase 2 checks passed 63/63 and 34/34, with zero
+runtime errors reported. Both builders and the graphics review passed. See
+`PROJECT_STATUS.md` §7 for the log names and §10 for the data flow.
+
+### Phase 2.5 fortress results, 2026-12-18
+
+The character and arena builders succeeded. Static validation passed 63/63 and the
+Play Mode smoke test passed 34/34 with zero runtime errors. The graphics review passed
+ten navigation routes, both camera modes, audio wiring, spawn fallback, weapon impacts,
+zero-second intermissions, summary, restart and survival-clock checks. See
+`PROJECT_STATUS.md` §7 for evidence and limits.
+
 ### Verified results (Phase 2, 2026-12-13)
 
 - Compile: **0 errors**.
@@ -237,24 +336,22 @@ intentionally fail against Phase 2 (they assert the removed prototype spawner an
 
 ### Manual play checklist
 
-1. Move with WASD; sprint with Left Shift; the Warrior walk/run animations blend.
+1. Move with WASD; sprint with Left Shift; the Rogue walk/run animations blend.
 2. Equip gun (`1` or wheel) and fire (`LMB`); tracer appears and Ranged Shots increments.
 3. Equip sword (`2` or wheel) and swing; the model sword appears with the equipped sword.
 4. Press `V`; the camera switches to first person and back to third person on the next press.
 5. Clear Wave 1; confirm the intermission countdown and announcement, then Wave 2 starts.
-6. Watch Orc idle/walk/run/attack/death animations; confirm they navigate without snagging.
+6. Watch Demon idle/walk/run/attack/death animations; confirm they navigate without snagging.
 7. Finish all waves; confirm the RunComplete panel and restart from it.
 8. Die intentionally; confirm the death screen and that `R`/Restart resets without a reload.
 
 ---
 
-## Phase 2 Scope / Known Limitations
+## Current scope and limitations
 
-- No boss, adaptive AI, scoring, audio, save system or multiplayer.
-- One enemy type (Orc melee) on the existing FSM; no ranged/fast variants yet.
-- Telemetry is recorded but not consumed by any system.
-- Characters are the approved CC0 Warrior/Orc; only those files are imported. The held
-  gun/sword remain simple primitives attached to the hand.
+- One melee Demon archetype. Adaptive decisions and additional roles are future work.
+- The HUD and summary report telemetry. Pressing `R` during combat resets those statistics.
+- Wind and gameplay effects use synthesised audio. The gun still uses the Rogue's Punch clip.
 - Character visuals/controllers and the scene/prefabs/materials/NavMesh are generated by
   editor builders; regenerate rather than hand-edit.
 - Player death is handled in-place (no scene reload) by design.
@@ -267,5 +364,5 @@ intentionally fail against Phase 2 (they assert the removed prototype spawner an
    damage taken) into a smoothed playstyle signal.
 2. **Adaptive composition** — bias `WaveDefinition` composition/spawn mix from the profile.
 3. **Adaptive behaviour** — expose FSM tunables (aggression, preferred range) to the profile.
-4. **Optional variety/boss** — ranged/fast variants and a boss round, still FSM-based.
-5. **Feedback & polish** — audio, hit VFX, between-wave UI summaries.
+4. **Enemy variety** — evaluate fast and ranged variants against a matched standard mode.
+5. **Evaluation** — log explainable decisions and per-wave measurements locally.

@@ -29,6 +29,12 @@ namespace AdaptiveArena.Combat
 
         /// <summary>Raised after a successful attack (used by animation adapters).</summary>
         public event Action<WeaponBase> AttackPerformed;
+        public event Action<Vector3> Impact;
+
+        protected void ReportImpact(Vector3 point)
+        {
+            Impact?.Invoke(point);
+        }
 
         /// <summary>Called when this weapon becomes the active weapon.</summary>
         public virtual void OnEquipped()

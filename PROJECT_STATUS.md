@@ -6,9 +6,9 @@
 >
 > **Update this file at the end of every development phase.**
 >
-> Last updated: **2026-12-18** - Phase 2 (wave survival + character visuals) implemented,
-> verified, committed and handed off on branch `Phase2-Wave-System`. Phase 1 and Phase 1.5
-> remain the historical baseline (their own tooling is preserved unchanged).
+> Updated 2026-12-18. Phase 3 adds playstyle profiling to the local Phase 2.5 moonlit
+> fortress. The current milestone covers profiling. Work is on
+> `Phase2-Wave-System`. Commit and push both require explicit approval.
 
 ---
 
@@ -25,22 +25,21 @@ previous chat.
 | Phase 2 feature commit | `c6ef223` — "Implement Phase 2 wave survival and character visuals" |
 | Handoff docs commits | `c425990` (handoff snapshot + `AGENTS.md`) plus a follow-up push-status note; run `git log --oneline -3` |
 | Remote | `origin/Phase2-Wave-System` — pushed 2026-12-18 (PR link: `.../pull/new/Phase2-Wave-System`) |
-| Working tree at handoff | **clean** (`git status --short` prints nothing) |
+| Working tree | Phase 2.5 and Phase 3 profiling changes based on `359ce49` |
 | Phase 2 state | **COMPLETE and verified** |
-| Next phase | **Phase 3 — adaptive AI using telemetry (not started)** |
+| Next phase | **the next Phase 3 milestone — strategy selection and fairness limits, pending approval** |
 | Unity editor | **2022.3.58f1** (Windows install path in §7; adjust for other machines) |
 
 **First actions for the next agent**
 1. Read this file (especially §3, §7, §9 and §10), then `AGENTS.md`.
-2. Run `git status --short && git log --oneline -3` and confirm branch and clean state.
+2. Run `git status --short && git log --oneline -3` and confirm the branch and inspect local edits.
 3. Before changing anything, read §9 (architectural constraints). Most of them are
    non-negotiable because generated assets and tests depend on them.
 4. Run the existing gate once to confirm the machine works:
    `Phase2Validator.ValidateBatch` → `PHASE2_VALIDATION_PASS` (63/63),
    `Phase2SmokeTest.RunBatch` → `PHASE2_SMOKE_PASS` (34 checks, 0 FAIL).
-5. Start Phase 3 using §10. Keep `PlayerTelemetry` read-only; route adaptation through an
-   explicit new interface, and add a new `Phase3Validator`/smoke test rather than editing
-   the Phase 1 historical tools.
+5. Run the Phase 3 validator and smoke test in §7. Only plan or implement the next Phase 3 milestone
+   after owner approval. Preserve the read-only telemetry contract.
 
 **Do not break**
 - `ArenaBuilder.cs` is the source of truth for the generated scene/prefabs/materials/NavMesh;
@@ -85,8 +84,8 @@ Development is phased:
   telemetry recording, one basic melee enemy with an FSM, prototype side-alcove spawner, HUD.
 - **Phase 2 (done):** configurable 3-5 wave survival run, intermissions, run completion,
   death/restart, imported low-poly Warrior/Orc character visuals and animation adapters.
-- **Phase 3 (not started):** the adaptive layer that consumes telemetry to change enemy
-  composition/behaviour.
+- **Phase 3:** completed-wave playstyle classification and F3 readout. Enemy roles,
+  strategy selection and composition changes are future milestones.
 
 Phase 2 deliberately excludes boss encounters, adaptive AI, extra enemy varieties,
 save/load, multiplayer and player character modelling.
@@ -109,15 +108,38 @@ Feature.Development 1.0.1, plus built-in modules.
 
 ## 2. Current phase and completed phases
 
-**Current phase: Phase 2 - COMPLETE and committed (2026-12-18 handoff), on branch
-`Phase2-Wave-System` at `c6ef223` (plus the handoff docs commit).**
+**Current phase** — Phase 3 playstyle profiling. See §7 for checks and §10 for the model.
+
+The arena builder now creates a mountain fortress with two faceted ridges, a distant forest,
+orchards, broken arcades, twin towers, 22 animated fire baskets and bronze-inlaid paving.
+Two ruined abbey arches frame overgrown graves beneath a starry, moonlit sky.
+The compass and paired lanes show distance and orientation. The walkable slab, spawn anchors
+and single run authority carry forward. Lamp pedestals, arches and graves have collision. Flames and halos are visual only. The builder
+reads wave definitions from the saved scene in batch mode or the loaded scene in the editor.
+
+The shoulder view uses an 8° starting pitch, 0.82 m lateral offset and a sphere cast.
+F3 toggles telemetry. The hand cannon has a muzzle light. The Rogue uses its imported
+dagger for Sword. CombatFeedback generates four footstep takes each for grass and stone,
+selected by lane and compass geometry. Grounded velocity drives the cadence. The Demon
+uses the existing enemy FSM and a trident attack. The builders enable locomotion loops,
+add nonlethal hit reactions and return action states to locomotion. Health events drive
+both reactions. Root motion remains disabled.
+
+The spawner checks NavMesh and a five-metre player exclusion radius, tries the opposite
+alcove and retries after 0.25 s if both fail. A zero-second break advances immediately.
+The weapons record a landed hit before damage can trigger a summary. A defeated Demon releases
+its capsule immediately while its model animates. Melee accuracy uses connecting swings,
+with target hits counted separately. Survival time stops on death. An active-run R reset
+clears telemetry and profiling history. A partial wave spanning the reset is discarded.
 
 | Phase | Scope | Status |
 | --- | --- | --- |
 | Phase 1 | Arena, player movement/camera/health, gun + sword, telemetry, basic enemy FSM, side-alcove spawner, HUD, editor tooling, verification | **Completed and verified** |
 | Phase 1.5 | Lighting/material pass, CC0 environment assets, prefab wrappers, NavMesh/verification, docs | **Completed and verified** |
 | Phase 2 | 3-5 wave survival, intermission/run completion, death/restart, imported Warrior/Orc visuals, animation adapters, Phase 2 tooling | **Completed and verified** |
-| Phase 3 | Adaptive AI / player-responsive composition using telemetry | Not started |
+| Phase 2.5 | Moonlit fortress, Rogue and Demon, shoulder view, HUD, feedback and combat regressions | Local review |
+| Phase 3 | Read-only snapshots, per-wave profile and F3 display | Local review |
+| Remaining Phase 3 | Strategy selection, enemy variety, adaptive composition and evaluation | Pending |
 
 Phase 1 was delivered as generated content (scene/prefabs/materials/NavMesh produced by an
 editor builder script) plus 20 runtime C# scripts and 3 editor scripts. Phase 1.5 added one
@@ -177,6 +199,7 @@ screenshots captured (overview, centre, gate, west, east).
 | Ranged weapon | Hitscan ray from camera, damages first `IDamageable`, tracer, shot/hit telemetry | `RangedWeapon` |
 | Melee weapon | OverlapSphere arc, per-swing dedupe, swing feedback, attack/hit telemetry | `MeleeWeapon` |
 | Weapon switching | Weapon list, keys 1/2, mouse wheel cycling, LMB routing, `OnWeaponChanged` | `WeaponSwitcher` |
+| Playstyle | Reads completed waves, separates performance metrics from weapon preference, F3 only | `PlaystyleProfiler`, `PlaystyleProfile` |
 | Combat telemetry | Records all player combat/movement statistics; read-only API; resettable | `PlayerTelemetry` |
 | Enemy health | 60 HP, `IDamageable`, `OnDied`, delayed destroy | `EnemyHealth` |
 | Enemy controller | Shared enemy data/actions: detection, LOS raycast, move/stop/face, attack cooldown, owns FSM | `BasicEnemy` |
@@ -184,7 +207,7 @@ screenshots captured (overview, centre, gate, west, east).
 | Navigation | Baked NavMesh; agents move around arena obstacles | `NavMeshSurface` (package) + `ArenaNavMesh.asset` |
 | Wave spawning | Alternating side-alcove spawns, interval, max-active cap, death tracking, cleanup; no second spawner | `EnemySpawner` |
 | Wave/run state | Wave definitions, start/intermission/completion/RunComplete, player death, restart, run summary, events | `WaveManager`, `WaveDefinition` |
-| Character visuals | Imported Warrior player and Orc enemy, hand attachment, animation adapters, weapons hidden/shown per equip | `CharacterAssetBuilder`, `PlayerAnimationAdapter`, `EnemyAnimationAdapter` |
+| Character visuals | Imported Rogue player and Demon enemy, hand attachment, animation adapters, weapons hidden/shown per equip | `CharacterAssetBuilder`, `PlayerAnimationAdapter`, `EnemyAnimationAdapter` |
 | HUD | Health, weapon, crosshair, telemetry, enemy health, wave counter, enemies remaining, announcements, intermission countdown, death screen, RunComplete stats, restart buttons | `HUDController` |
 | Game manager | Contextual `R` (restart on death/RunComplete, otherwise telemetry reset); forwards to `WaveManager` | `GameManager` |
 | Arena generation | Builds the whole scene/prefabs/materials/NavMesh/character wiring deterministically; preserves wave config across rebuilds | `ArenaBuilder` (editor) |
@@ -197,41 +220,50 @@ screenshots captured (overview, centre, gate, west, east).
 ### Scenes / prefabs / data
 | Asset | Path | Notes |
 | --- | --- | --- |
-| Arena scene | `Assets/_Project/Scenes/Arena.unity` | Text YAML; **474 GameObjects**, 40 MonoBehaviours; enabled in Build Settings |
+| Arena scene | `Assets/_Project/Scenes/Arena.unity` | Text YAML; generated by the arena builder; enabled in Build Settings |
 | Baked NavMesh | `Assets/_Project/Data/ArenaNavMesh.asset` | GUID `1a5d7bc2ef1bd2c429974be21cb55582`; referenced by scene `NavMeshSurface` |
 | Enemy prefab | `Assets/_Project/Prefabs/Enemies/BasicEnemy.prefab` | NavMeshAgent + CapsuleCollider + EnemyHealth + BasicEnemy + EnemyAnimationAdapter + nested EnemyVisual; layer 9 |
 | Player prefab (copy) | `Assets/_Project/Prefabs/Player/Player.prefab` | Organisational build-time copy. Scene uses the scene instance; prefab camera refs are null |
-| Character visuals | `Assets/_Project/Prefabs/Characters/PlayerVisual.prefab`, `EnemyVisual.prefab` | Warrior and Orc visual roots (`PlayerBody`, `EnemyBody`) with Animator, normalised to 1.9 m / 2.0 m |
-| Animator controllers | `Assets/_Project/Animations/Player/Player.controller`, `Animations/Enemy/Enemy.controller` | Locomotion blend tree + attack triggers + death bool; root motion disabled |
-| Character source subset | `Assets/ThirdParty/Quaternius/RPGCharacters/`, `UltimateMonsters/` | Selected Warrior + Orc FBX/textures/Licence only (not the full packs) |
-| Environment kit | `Assets/_Project/Data/EnvironmentKit.asset` | 560 prefab references across 10 categories; rebuild input for `ArenaBuilder` (edit-time only) |
+| Character visuals | `Assets/_Project/Prefabs/Characters/PlayerVisual.prefab`, `EnemyVisual.prefab` | Rogue and Demon visual roots (`PlayerBody`, `EnemyBody`) with Animator, normalised to 1.9 m / 2.0 m |
+| Animator controllers | `Assets/_Project/Animations/Player/Player.controller`, `Animations/Enemy/Enemy.controller` | Locomotion blend tree + attack and hit triggers + death bool; root motion disabled |
+| Character source subset | `Assets/ThirdParty/Quaternius/RPGCharacters/`, `UltimateMonsters/` | Rogue and Demon FBX, textures and licences plus the Phase 2 Warrior and Orc |
+| Environment kit | `Assets/_Project/Data/EnvironmentKit.asset` | 559 prefab references across 10 categories; rebuild input for `ArenaBuilder` (edit-time only) |
 | Wrapper prefabs | `Assets/_Project/Prefabs/Environment/` | 559 identity-wrapper prefabs (2.4 MB) generated by `EnvironmentAssetBuilder`; required to rebuild, not referenced by the scene at runtime |
 | CC0 source kits | `Assets/ThirdParty/Kenney/`, `Assets/ThirdParty/Quaternius/` | 1,514 files (33.4 MB); per-kit `License.txt`; not referenced at runtime |
 | Source archives | `AdaptiveArenaAssets/` | Local downloads, excluded from Git; see `THIRD_PARTY_ASSETS.md` |
 
-### Materials (19: 18 Standard + 1 procedural skybox)
+### Materials (28, including seven project shaders)
 `Assets/_Project/Materials/`:
 `M_Arena_Gate.mat`, `M_Arena_GlowCool.mat`, `M_Arena_GlowWarm.mat`, `M_Arena_Ground.mat`,
 `M_Arena_MossStone.mat`, `M_Arena_Stone.mat`, `M_Arena_Wall.mat`, `M_Enemy.mat`,
 `M_Gun.mat`, `M_Player.mat`, `M_Rock.mat`, `M_RuinTower.mat`, `M_Sword.mat`,
 `M_TreeBark.mat`, `M_TreeLeaves.mat`, `M_Sky_Twilight.mat`,
-`M_Warrior.mat`, `M_WarriorSword.mat`, `M_Orc.mat`.
+`M_Warrior.mat`, `M_WarriorSword.mat`, `M_Orc.mat`, `M_Brass.mat`, `M_Crimson.mat`, `M_Highland.mat`, `M_ContactShade.mat`, `M_Embers.mat`,
+`M_FireGlow.mat`, `M_Rogue.mat`, `M_RogueDagger.mat`, `M_Demon.mat`.
 
-### Runtime scripts (26) — `Assets/_Project/Scripts/`
+`Materials/` holds Courtyard, HighlandSky, HighlandFacets, ContactShade and Embers shaders.
+`Data/HighlandRidges.asset` and `Data/CourtyardGrass.asset` are generated meshes.
+
+### Runtime scripts (32) — `Assets/_Project/Scripts/`
 | Folder | Files |
 | --- | --- |
-| `Player/` | `PlayerMotor.cs`, `ThirdPersonCamera.cs`, `PlayerHealth.cs`, `PlayerAnimationAdapter.cs` |
+| `Player/` | `PlayerMotor.cs`, `ThirdPersonCamera.cs`, `PlayerHealth.cs`, `PlayerAnimationAdapter.cs`, `CombatFeedback.cs` |
 | `Combat/` | `IDamageable.cs`, `WeaponBase.cs`, `RangedWeapon.cs`, `MeleeWeapon.cs`, `WeaponSwitcher.cs` |
 | `Enemies/` | `EnemyHealth.cs`, `BasicEnemy.cs`, `EnemySpawner.cs`, `EnemyAnimationAdapter.cs` |
 | `AI/` | `IEnemyState.cs`, `EnemyStateMachine.cs`, `PatrolState.cs`, `ChaseState.cs`, `AttackState.cs`, `ReturnToPatrolState.cs` |
 | `Environment/` | `PrototypeSideGateSpawner.cs` (preserved reference; no longer instantiated) |
 | `UI/` | `HUDController.cs` |
-| `Data/` | `PlayerTelemetry.cs`, `EnvironmentKit.cs`, `WaveDefinition.cs` |
+| `Data/` | `PlayerTelemetry.cs`, `EnvironmentKit.cs`, `WaveDefinition.cs`, `IPlayerTelemetryReader.cs`, `TelemetrySnapshot.cs`, `PlaystyleSettings.cs`, `PlaystyleProfile.cs`, `PlaystyleProfiler.cs` |
 | `Managers/` | `GameManager.cs`, `WaveManager.cs` |
 
-### Editor scripts (9) — `Assets/_Project/Editor/`
+### Editor scripts (14) — `Assets/_Project/Editor/`
 | File | Purpose |
 | --- | --- |
+| `Phase3Validator.cs` | Scene references, reader boundary and deterministic profile tests |
+| `Phase3SmokeTest.cs` | Timed Play Mode test with real weapon attacks and temporary waves |
+| `ArenaReview.cs` | Graphics-enabled Play Mode captures, routes, animation and combat checks |
+| `ArenaPreview.cs` | Checks and exports footstep samples and optionally records a staged duel |
+| `HighlandLandscape.cs` | Seeded ridge and grass mesh generation |
 | `ArenaBuilder.cs` | Generates scene, prefabs, materials, NavMesh and Phase 2 wiring; preserves Inspector wave config; menu + batch entry points |
 | `Phase1Validator.cs` | Phase 1 historical static validation (kept unchanged; run against the Phase 1.5 commit) |
 | `PlayModeSmokeTest.cs` | Phase 1 historical smoke test (expects exactly 2 prototype enemies; kept unchanged) |
@@ -353,21 +385,12 @@ no Inspector tuning.
 ## 6. Arena layout and spawn positions
 
 - Ground: **64 × 64** slab, top surface at `y = 0`.
-- Perimeter walls at `x = ±32.5`, `z = ±32.5`, height 4, thickness 1, with **3 openings**:
-  - **North** (future boss gate): gap centred on `z = +32.5`, flanked by the gate frame.
-  - **West / Left** and **East / Right** minion spawns: **recessed alcoves** cut into the
-    side walls at `z = 0` (floor extension to `x = ±34.5`, back wall, two side walls and a
-    floor glow strip). Deliberately not gate-shaped: no pillars, lintel or large gate glow.
-- Cover: four 3×2×3 blocks at `(±8, 1, ±8)`, two low ruin walls at `(±11, 0.75, 0)` and four
-  outer 3×2×3 blocks at `(±20, 1, ±20)`.
-- Obstacles: 6 pillars + 1 fallen pillar, 7 rocks, 6 trees, 2 roots (visual variety and
-  NavMesh obstacles).
-- Lighting: cool directional moonlight, trilight ambient, exponential-squared fog density
-  `0.005`, warm north gate point light, cool alcove point lights. Lighting is configured by
-  `ArenaBuilder.ConfigureLighting()` and stored in the scene's `RenderSettings`; no separate
-  `LightingSettings` asset is used because the project has no baked lightmaps/GI and all
-  values are runtime `RenderSettings` (a LightingSettings asset would only be needed to
-  switch baked-lighting profiles).
+- The boarded north gate sits between towers, standards, stags and two lit braziers.
+- Side-alcove floor extensions reach x = ±34.5. Cool light marks each spawn.
+- Cover clusters at (±8, ±8), low walls at (±11, 0), outer ruins at (±20, ±20)
+  and four arcades at (±22, ±15) break up sightlines. Trees and pillars add cover.
+- Cool moonlight, trilight ambient, soft shadows, custom sky and
+  exponential-squared fog (0.0092) are configured by ArenaBuilder.
 
 | Anchor | Position | Use |
 | --- | --- | --- |
@@ -411,6 +434,15 @@ $logs    = "C:\Users\user\AppData\Local\Temp\opencode"
 & $unity -batchmode -nographics -projectPath $project `
   -executeMethod AdaptiveArena.EditorTools.Phase2SmokeTest.RunBatch `
   -logFile "$logs\unity_p2_smoke.log"
+
+# Profile validation and live Play Mode test
+& $unity -batchmode -nographics -quit -projectPath $project `
+  -executeMethod AdaptiveArena.EditorTools.Phase3Validator.ValidateBatch `
+  -logFile "$logs\unity_p3_validate.log"
+
+& $unity -batchmode -nographics -projectPath $project `
+  -executeMethod AdaptiveArena.EditorTools.Phase3SmokeTest.RunBatch `
+  -logFile "$logs\unity_p3_smoke.log"
 ```
 Editor menu equivalents: **Adaptive Arena → Build Phase 1 Arena Scene** (rebuilds the
 scene, now with Phase 2 systems), **Adaptive Arena → Build Phase 2 Character Assets**,
@@ -418,6 +450,89 @@ scene, now with Phase 2 systems), **Adaptive Arena → Build Phase 2 Character A
 Test**. The Phase 1 `Phase1Validator`/`PlayModeSmokeTest` are preserved unchanged as
 historical gates; they intentionally fail against Phase 2 (they assert the removed
 `PrototypeSideGateSpawner` and "exactly 2 enemies").
+
+### Phase 3 verification, 2026-12-18
+
+The following Unity 2022.3.58f1 batch runs were sequential on Windows. Logs are
+under `%LOCALAPPDATA%\Temp\opencode`. The project still uses Built-in rendering,
+Legacy Input, Linear colour and Force Text. The final scene retained
+the five Inspector wave definitions. All 20 wave fields match `359ce49`. The
+second build retained the tuning asset GUID and its four values.
+
+| Log | Observed result |
+| --- | --- |
+| `arena25_3achar.log` | `CHARACTER_BUILD_SUCCESS` |
+| `arena25_3ascene.log` | `ARENA_BUILD_SUCCESS` |
+| `arena25_3aprofile.log` | `PHASE3_VALIDATION_PASS`, 31 passed |
+| `arena25_3ahud.log` | `PHASE3_SMOKE_PASS`, 22 passed on RTX 2050, including F3 panel and mixed play |
+| `arena25_3aheadless.log` | `PHASE3_SMOKE_PASS`, 22 passed in the headless repeat |
+| `arena25_3astatic.log` | `PHASE2_VALIDATION_PASS`, 63 passed |
+| `arena25_3arun.log` | `PHASE2_SMOKE_PASS`, 34 passed, 0 runtime errors/exceptions |
+| `arena25_3agraphics.log` | `ARENA_REVIEW_PASS`, 10 routes, camera, combat, animation and audio checks |
+
+The fixture uses live weapons and fixed targets. Six shots produced Ranged at
+50% confidence. Six subsequent swings retained Ranged at 60% smoothed share.
+A reset invalidated the partial third wave. The fourth gave Melee and the final
+three-shot wave yielded InsufficientData. After restart, four shots plus two
+swings produced Balanced (47.6% ranged). The graphics run captured that profile
+during Wave 2 in `%LOCALAPPDATA%\Temp\AdaptiveArenaReview-1797596619014\3ahud\profile.png`.
+
+The test toggles the display via the HUD method and resets through GameManager.
+It does not simulate keyboard hardware. These are automated fixtures. No human
+playstyle study, adaptive versus standard comparison or strategy test has run.
+
+### Phase 2.5 moonlight review, 2026-12-18
+
+Unity 2022.3.58f1 ran sequentially on Windows. The following logs are in
+`%LOCALAPPDATA%\Temp\opencode`. The five wave counts, intervals, active limits and
+intermissions in the generated YAML match commit `359ce49`. No Phase 3 logic was added.
+
+| Log | Result |
+| --- | --- |
+| `arena25_moonmodels.log` | `CHARACTER_BUILD_SUCCESS` |
+| `arena25_moonfort.log` | `ARENA_BUILD_SUCCESS`, NavMesh rebaked, 22 Mashal stands |
+| `arena25_moonvalidate.log` | `PHASE2_VALIDATION_PASS`, 63 passed |
+| `arena25_moonsmoke.log` | `PHASE2_SMOKE_PASS`, 34 passed, zero runtime exceptions/errors |
+| `arena25_moonfinal.log` | `ARENA_REVIEW_PASS`, 10 routes, both camera modes, weapon and wave regressions, both animated rigs and eight audio samples |
+
+The final graphics rerun (`arena25_moonduel.log`) also passed. The first export
+reused skinned poses and showed a stale gun tracer. The editor-only preview now waits
+for individual Unity frames and hides the test player's renderers. Its optional
+`-duelPreview` flag produced 108 frames at 24 fps. The WAV preview contains four
+stone and four grass steps. The export directory is
+`%LOCALAPPDATA%\Temp\AdaptiveArenaReview-1797596619014\moonduel`.
+These checks cover sample data and staged visual output. Human sound evaluation,
+input feel and frame-rate profiling remain pending.
+
+The walk check caught a bad scale conversion while fitting a sampled mesh. The builder
+uses imported bounds and the Rogue's foot pivot. In Play Mode, both rigs reached full
+walk weight with looping clips and more than 0.64 m between sampled left-foot positions.
+Both reached the run clip, played their melee attack and hit reaction and recovered.
+The test also triggered each pair of attacks and reactions through gameplay events.
+
+### Earlier Phase 2.5 daylight verification, 2026-12-18
+
+Unity 2022.3.58f1 on Windows, sequential runs on `Phase2-Wave-System`. Logs in the
+temporary directory specified above. The original scene and final scene both retained
+the 3, 5, 7, 9, 12 progression and the same intervals, caps and intermission values.
+
+| Log | Observed result |
+| --- | --- |
+| `arena25_characters.log` | `CHARACTER_BUILD_SUCCESS` |
+| `arena25_fortress.log` | `ARENA_BUILD_SUCCESS`, external NavMesh rebaked |
+| `arena25_validate.log` | `PHASE2_VALIDATION_PASS`, 63 passed, 0 failed |
+| `arena25_smoke.log` | `PHASE2_SMOKE_PASS`, 34 passed, 0 failed, 0 runtime exceptions/errors |
+| `arena25_verified.log` | `ARENA_REVIEW_PASS`, graphics enabled on RTX 2050 |
+
+The first combat scenario failed because a dead Orc's capsule stopped the next shot
+(`arena25_trace.log`). After disabling the capsule on death, the final review confirmed
+ten complete routes to the player, both camera modes, audio wiring, occupied-alcove
+fallback, two targets in one swing, immediate wave transitions, six gun hits, muzzle
+and particle feedback, final-hit accounting, restart and the frozen death clock.
+The review places stationary targets after capturing the regular scene. See README
+for the command. Screenshots are under
+`%LOCALAPPDATA%\Temp\AdaptiveArenaReview-1797596619014\original` and `verified`.
+Human playtesting, sound evaluation and frame-rate profiling remain pending.
 
 ### Actual results (Phase 2 closeout, 2026-12-13)
 Evidence logs: `C:\Users\user\AppData\Local\Temp\opencode\unity_p2_validate2.log`,
@@ -443,10 +558,10 @@ Phase 1 evidence remains at commit `1b62705`: validator 44/44, smoke 19/19.
 > before play mode ticks. The test exits itself via `EditorApplication.Exit` after assertions.
 
 ### Manual play check (recommended after changes)
-1. Open `Arena.unity`, press Play; confirm the Warrior model is visible and Wave 1 starts.
+1. Open `Arena.unity`, press Play; confirm the Rogue model is visible and Wave 1 starts.
 2. WASD move, mouse orbit; Left Shift sprints and the run animation blends in.
-3. `1` + LMB fires the gun (tracer, Ranged stats increase); the gun is held at the hand.
-4. `2` + LMB swings the sword (Melee stats increase); the model sword appears with it.
+3. Press F3. `1` + LMB fires the gun (tracer, Ranged stats increase); the gun is held at the hand.
+4. `2` + LMB swings the sword (Melee stats increase); the model dagger appears with it.
 5. Mouse wheel cycles Gun ↔ Sword and the held/attached weapons swap correctly.
 6. Clear Waves 1-5; confirm intermission countdown, announcements and the RunComplete panel.
 7. Die intentionally; confirm the death screen and that Restart/`R` resets without reload.
@@ -463,19 +578,17 @@ Phase 1 evidence remains at commit `1b62705`: validator 44/44, smoke 19/19.
 
 **Deliberately out of scope for Phase 2**
 - No boss encounter or boss wave (`BossSpawnPoint` remains reserved but unused).
-- No adaptive/player-responsive AI; telemetry is recorded but not consumed.
+- No adaptive/player-responsive AI; the HUD and run summary display telemetry.
 - No additional enemy varieties beyond the single Orc melee enemy.
 - No scoring/persistence/save-load, no multiplayer, no player modelling beyond the approved
   Quaternius Warrior.
 
 **Current implementation limitations**
-- Character visuals use one approved CC0 Warrior (player) and one Orc (enemy). Only those
-  files are imported; the packs are not fully imported. The hand-held gun/sword are still
-  simple primitives attached to the `Weapon.R` grip (the model's own sword is shown only
-  while the sword is equipped).
+- The Rogue uses its Punch clip for gunfire. Sword retains its gameplay name and range
+  with the Rogue's dagger and slash animation. Only the Demon is used for patrols.
 - The Ultimate Monsters `License.txt` is labelled "Ultimate Platformer Pack" but the grant
   is CC0; provenance is recorded in `THIRD_PARTY_ASSETS.md`.
-- No audio: `AudioSource`/`fireClip` fields exist but are unassigned.
+- CombatFeedback generates wind and action sounds. Audio quality and game balance need human review.
 - Enemy is melee-only and uses the existing simple FSM; no ranged enemies, no crowd
   avoidance tuning beyond default NavMeshAgent behaviour, no object pooling (not needed at
   the current wave sizes; add only if profiling requires it).
@@ -487,7 +600,7 @@ Phase 1 evidence remains at commit `1b62705`: validator 44/44, smoke 19/19.
 - Generated assets are overwritten by `ArenaBuilder`; manual edits to generated files are
   lost on rebuild unless the builder is updated. Character visuals are generated by
   `CharacterAssetBuilder` and can be regenerated the same way.
-- Verification is headless smoke-level; no unit tests and no long-duration stress test.
+- Verification includes headless tests and GPU captures. Extended playtesting and stress testing are pending.
 
 ---
 
@@ -545,17 +658,31 @@ Phase 1 evidence remains at commit `1b62705`: validator 44/44, smoke 19/19.
 
 ---
 
-## 10. Next steps (Phase 3 - adaptive AI, not started)
+## 10. Phase 3 design and next steps
 
-Phase 2 is complete. Phase 3 is the point where telemetry may finally drive behaviour; the
-Phase 2 code deliberately keeps telemetry read-only and the enemy FSM fixed.
+### 3.1 Playstyle profiling
 
-### 3.1 Playstyle profile
-- Add a `PlaystyleProfile`/aggregator that consumes `PlayerTelemetry` (weapon preference,
-  accuracy, engagement distance, damage taken, movement) and produces stable, smoothed
-  signals. Keep it a pure read-side component in `Scripts/Data` or a new `Adaptive` folder.
-- Do not let Phase 2 `BasicEnemy`/states read telemetry directly; route adaptation through
-  an explicit interface.
+`ArenaBuilder` wires one `PlaystyleProfiler` on the WaveManager object. It reads
+`IPlayerTelemetryReader.Capture()` on WaveStarted and WaveCompleted. Snapshots contain
+cumulative counts and distance sums. Differences isolate each wave including its final
+hit, even with zero intermission. Death leaves the last completed profile available.
+Run start, stop and telemetry reset invalidate history. A mismatched reset version
+discards partial data. Enemies, spawner, wave definitions and manager logic are unchanged.
+
+`Assets/_Project/Data/PlaystyleSettings.asset` is created once by the builder.
+Defaults require six attempts. Ranged share is shots × gun cooldown divided by the
+sum of both cooldown-weighted attempt counts. The first qualifying wave seeds the
+score. Further qualifying waves blend 40% new share with 60% previous score.
+Dominance enters at 70% and persists down to 60% for either weapon. Otherwise the
+label is Balanced. Sparse observations report InsufficientData with zero confidence
+and leave the last qualified score intact. Confidence saturates at twice the minimum.
+It measures sample coverage. Health, damage, accuracy, duration, movement, defeats
+and hit distance remain separate observations. See VIVA_NOTES §8 for a worked example.
+
+the next Phase 3 milestone should consume the completed profile through `PlaystyleProfiler.Current`
+before starting the next wave. Keep tactics and performance adjustment independent.
+Explicitly handle empty, stale or insufficient profiles. Preserve the original
+wave settings and spawn safety checks. No adaptive strategy has been applied yet.
 
 ### 3.2 Adaptive composition
 - Bias `WaveDefinition` composition (or spawn mix) from the profile: e.g., more melee when
@@ -567,19 +694,16 @@ Phase 2 code deliberately keeps telemetry read-only and the enemy FSM fixed.
   dodge/flank tendency) as new states or tunables, not by rewriting `BasicEnemy` into a
   monolith.
 
-### 3.4 Enemy variety and boss (optional, still FSM-based)
-- Add ranged/fast variants reusing `BasicEnemy`/`EnemyHealth`/FSM patterns.
-- Optional boss at `BossSpawnPoint` with a dedicated controller/health bar, gated by
-  `WaveManager`.
+### 3.4 Enemy variety
+- Plan basic melee, fast rushers and ranged enemies. The Phase 3 brief excludes bosses.
 
-### 3.5 Feedback and performance
-- Add hit VFX and audio hooks (fields already exist on `RangedWeapon`).
-- Add object pooling only if profiling at the largest wave size shows it is needed.
-- Consider dynamic NavMesh obstacles only if the design requires them.
+### 3.5 Evaluation
+- Separate playstyle from performance adjustment. Record decision reasons and compare
+  matched standard and adaptive modes with local exports. Use stable profiles and bounded changes.
 
 ### 3.6 Verification additions
-- Add a `Phase3Validator`/smoke test (do not modify the Phase 1 tools): check profile
-  signals change with behaviour, composition responds, and no telemetry write path leaks.
+- Extend the existing Phase 3 validator and smoke test as strategy and enemy roles
+  are approved. Keep the Phase 1 historical checks and the Phase 2 regression gates.
 - Re-run builder → validator → smoke test and record evidence here.
 
 

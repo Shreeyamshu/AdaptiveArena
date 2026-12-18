@@ -40,6 +40,8 @@ namespace AdaptiveArena.Enemies
 
             if (CurrentHealth <= 0f)
             {
+                // The dying model remains visible, but must release the firing lane immediately.
+                if (TryGetComponent(out CapsuleCollider capsule)) capsule.enabled = false;
                 OnDied?.Invoke();
                 Destroy(gameObject, destroyDelay);
             }
@@ -47,6 +49,7 @@ namespace AdaptiveArena.Enemies
 
         public void ResetHealth()
         {
+            if (TryGetComponent(out CapsuleCollider capsule)) capsule.enabled = true;
             CurrentHealth = maxHealth;
             OnHealthChanged?.Invoke(CurrentHealth, maxHealth);
         }

@@ -26,6 +26,8 @@ namespace AdaptiveArena.Enemies
         private int _speedHash;
         private int _attackHash;
         private int _deadHash;
+        private static readonly int HitHash = Animator.StringToHash("Hit");
+        private float previousHealth;
         private bool _subscribed;
 
         public void Configure(Animator targetAnimator, BasicEnemy targetEnemy, EnemyHealth targetHealth)
@@ -64,7 +66,12 @@ namespace AdaptiveArena.Enemies
             _subscribed = true;
 
             if (enemy != null) enemy.AttackPerformed += HandleAttackPerformed;
-            if (health != null) health.OnDied += HandleDied;
+            if (health != null)
+            {
+                previousHealth = health.MaxHealth;
+                health.OnHealthChanged += HandleHealthChanged;
+                health.OnDied += HandleDied;
+            }
         }
 
         private void Unsubscribe()
@@ -73,7 +80,11 @@ namespace AdaptiveArena.Enemies
             _subscribed = false;
 
             if (enemy != null) enemy.AttackPerformed -= HandleAttackPerformed;
-            if (health != null) health.OnDied -= HandleDied;
+            if (health != null)
+            {
+                health.OnHealthChanged -= HandleHealthChanged;
+                health.OnDied -= HandleDied;
+            }
         }
 
         private void Update()
@@ -98,6 +109,13 @@ namespace AdaptiveArena.Enemies
         private void HandleAttackPerformed()
         {
             if (animator != null) animator.SetTrigger(_attackHash);
+        }
+
+        private void HandleHealthChanged(float current, float maximum)
+        {
+            if (animator != null && current > 0f && current < previousHealth)
+                animator.SetTrigger(HitHash);
+            previousHealth = current;
         }
 
         private void HandleDied()
