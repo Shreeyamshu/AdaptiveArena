@@ -6,9 +6,67 @@
 >
 > **Update this file at the end of every development phase.**
 >
-> Last updated: **2026-12-13** - Phase 2 (wave survival + character visuals) implemented and
-> verified on branch `Phase2-Wave-System`. Phase 1 and Phase 1.5 remain the historical
-> baseline (their own tooling is preserved unchanged).
+> Last updated: **2026-12-18** - Phase 2 (wave survival + character visuals) implemented,
+> verified, committed and handed off on branch `Phase2-Wave-System`. Phase 1 and Phase 1.5
+> remain the historical baseline (their own tooling is preserved unchanged).
+
+---
+
+## 0. Handoff snapshot (read this first)
+
+**Who this is for:** the next coding agent (ChatGPT / Codex or any other) taking over
+development. Everything needed to continue is in this repository; nothing exists only in a
+previous chat.
+
+| Item | Value |
+| --- | --- |
+| Repository | `https://github.com/Shreeyamshu/AdaptiveArena.git` |
+| Working branch | `Phase2-Wave-System` (based on `Phase1.5-Environment-Polish` @ `1b62705`) |
+| Phase 2 feature commit | `c6ef223` — "Implement Phase 2 wave survival and character visuals" |
+| Working tree at handoff | **clean** (`git status --short` prints nothing) |
+| Phase 2 state | **COMPLETE and verified** |
+| Next phase | **Phase 3 — adaptive AI using telemetry (not started)** |
+| Unity editor | **2022.3.58f1** (Windows install path in §7; adjust for other machines) |
+
+**First actions for the next agent**
+1. Read this file (especially §3, §7, §9 and §10), then `AGENTS.md`.
+2. Run `git status --short && git log --oneline -3` and confirm branch and clean state.
+3. Before changing anything, read §9 (architectural constraints). Most of them are
+   non-negotiable because generated assets and tests depend on them.
+4. Run the existing gate once to confirm the machine works:
+   `Phase2Validator.ValidateBatch` → `PHASE2_VALIDATION_PASS` (63/63),
+   `Phase2SmokeTest.RunBatch` → `PHASE2_SMOKE_PASS` (34 checks, 0 FAIL).
+5. Start Phase 3 using §10. Keep `PlayerTelemetry` read-only; route adaptation through an
+   explicit new interface, and add a new `Phase3Validator`/smoke test rather than editing
+   the Phase 1 historical tools.
+
+**Do not break**
+- `ArenaBuilder.cs` is the source of truth for the generated scene/prefabs/materials/NavMesh;
+  `CharacterAssetBuilder.cs` for character controllers/materials/visual prefabs;
+  `EnvironmentAssetBuilder.cs` for the 559 environment wrappers. Regenerate via the builders
+  instead of hand-editing generated assets.
+- One spawning system only: `EnemySpawner` + `WaveManager` (no `PrototypeSideGateSpawner` in
+  the scene).
+- One wave authority only: `WaveManager` owns run state; `EnemySpawner` only spawns.
+- `WaveDefinition` is a serializable class in a `WaveDefinition[]` on `WaveManager`
+  (3–5 waves; defaults 5); an Inspector-edited config must survive `ArenaBuilder` rebuilds.
+- `Phase1Validator.cs` / `PlayModeSmokeTest.cs` stay unchanged as historical gates (they
+  assert the old prototype spawner and exactly 2 enemies, so they fail on Phase 2 by design).
+- Character visuals stay under `PlayerBody` / `EnemyBody`; root motion stays disabled;
+  imported colliders stay stripped; gameplay collision stays on the root CharacterController
+  / NavMeshAgent / CapsuleCollider.
+- Unity batch runs must be sequential — never start a second Unity instance on this project
+  while one is running (it aborts with "Multiple Unity instances cannot open the same
+  project").
+
+**Where each kind of information lives**
+| Need | File |
+| --- | --- |
+| Current state, architecture, constraints, evidence, next steps | `PROJECT_STATUS.md` (this file) |
+| Setup, controls, verification commands, scope | `README.md` |
+| Viva/demo script, script inventory, design rationale, Q&A | `VIVA_NOTES.md` |
+| Licences and exact asset provenance | `THIRD_PARTY_ASSETS.md` |
+| Agent rules | `AGENTS.md` |
 
 ---
 
@@ -49,7 +107,8 @@ Feature.Development 1.0.1, plus built-in modules.
 
 ## 2. Current phase and completed phases
 
-**Current phase: Phase 2 - COMPLETE (2026-12-13), on branch `Phase2-Wave-System`.**
+**Current phase: Phase 2 - COMPLETE and committed (2026-12-18 handoff), on branch
+`Phase2-Wave-System` at `c6ef223` (plus the handoff docs commit).**
 
 | Phase | Scope | Status |
 | --- | --- | --- |
