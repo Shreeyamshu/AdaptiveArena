@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.AI;
 using System;
 using AdaptiveArena.AI;
+using AdaptiveArena.Data;
 using AdaptiveArena.Player;
 
 namespace AdaptiveArena.Enemies
@@ -22,6 +23,33 @@ namespace AdaptiveArena.Enemies
         [SerializeField] private NavMeshAgent agent;
         [SerializeField] private EnemyHealth health;
         [SerializeField] private Transform eyePoint;
+
+        [SerializeField] private DemonBolt bolt;
+        public EnemyRole Role { get; private set; }
+
+        // Called once by the spawner before Start. All roles share one rig and health model.
+        public void AssignRole(EnemyRole role)
+        {
+            Role = role;
+            if (role == EnemyRole.Basic) return;
+            bool caster = role == EnemyRole.Caster;
+            if (caster)
+            {
+                attackRange = 11;
+                attackCooldown = 2.4f;
+                attackDamage = 8;
+            }
+            else
+            {
+                chaseSpeed = 6.2f;
+                patrolSpeed = 2.8f;
+                detectionRange = 16;
+            }
+            var properties = new MaterialPropertyBlock();
+            properties.SetColor("_RoleTint", caster ? new Color(.03f,.58f,1) : new Color(1,.12f,.01f));
+            foreach (var part in GetComponentsInChildren<SkinnedMeshRenderer>())
+                part.SetPropertyBlock(properties);
+        }
 
         [Header("Detection")]
         [SerializeField] private float detectionRange = 12f;
@@ -54,7 +82,7 @@ namespace AdaptiveArena.Enemies
         /// <summary>Raised after the FSM changes state (animation adapter hook).</summary>
         public event Action<string> StateChanged;
 
-        /// <summary>Raised when an attack actually damages the player.</summary>
+        /// <summary>Raised on a melee strike or bolt launch.</summary>
         public event Action AttackPerformed;
 
         public float DetectionRange => detectionRange;
@@ -201,6 +229,14 @@ namespace AdaptiveArena.Enemies
             if (DistanceToPlayer() > attackRange) return false;
             if (!CanSeePlayer(attackRange + 1f)) return false;
 
+            if (Role == EnemyRole.Caster)
+            {
+                if (!bolt || bolt.gameObject.activeSelf) return false;
+                _nextAttackTime = Time.time + attackCooldown;
+                bolt.Launch(health, eyePoint.position, PlayerTransform.position + Vector3.up, attackDamage);
+                AttackPerformed?.Invoke();
+                return true;
+            }
             _nextAttackTime = Time.time + attackCooldown;
 
             PlayerHealth playerHealth = PlayerTransform.GetComponent<PlayerHealth>();

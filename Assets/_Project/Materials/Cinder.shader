@@ -1,6 +1,8 @@
 Shader "AdaptiveArena/Cinder"
 {
-    Properties { _MainTex ("Monster atlas", 2D) = "white" {} }
+    Properties {
+        _RoleTint ("Role tint", Color) = (0,0,0,0)
+        _MainTex ("Monster atlas", 2D) = "white" {} }
     SubShader
     {
         Tags { "RenderType"="Opaque" }
@@ -8,6 +10,7 @@ Shader "AdaptiveArena/Cinder"
         #pragma surface surf Standard fullforwardshadows
         #pragma target 3.0
         sampler2D _MainTex;
+        half4 _RoleTint;
         struct Input { float2 uv_MainTex; float3 viewDir; };
         void surf(Input IN, inout SurfaceOutputStandard o)
         {
@@ -17,6 +20,7 @@ Shader "AdaptiveArena/Cinder"
             o.Albedo = paint * half3(.32,.23,.32);
             o.Emission = half3(1,.21,.018)*eyes*(1.25+.15*sin(_Time.y*4))
                        + half3(.16,.017,.005)*rim;
+            o.Emission += _RoleTint.rgb * (.17 + .62 * rim + eyes);
             o.Smoothness = .26;
         }
         ENDCG

@@ -1,4 +1,5 @@
 using System;
+using AdaptiveArena.Data;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
@@ -30,6 +31,7 @@ namespace AdaptiveArena.Enemies
 
         private readonly List<SpawnRecord> _active = new List<SpawnRecord>();
 
+        private AdaptiveWavePlan plan;
         private bool _spawning;
         private int _totalToSpawn;
         private int _spawnedThisWave;
@@ -61,7 +63,7 @@ namespace AdaptiveArena.Enemies
         /// already active or the prefab/anchors are missing. WaveManager is the
         /// only intended caller.
         /// </summary>
-        public bool BeginWave(int totalToSpawn, float spawnInterval, int maxActive)
+        public bool BeginWave(int totalToSpawn, float spawnInterval, int maxActive, AdaptiveWavePlan wavePlan = default)
         {
             if (_spawning)
             {
@@ -81,6 +83,7 @@ namespace AdaptiveArena.Enemies
                 return false;
             }
 
+            plan = wavePlan;
             _totalToSpawn = totalToSpawn;
             _maxActive = Mathf.Min(maxActive, totalToSpawn);
             _spawnInterval = spawnInterval;
@@ -120,6 +123,7 @@ namespace AdaptiveArena.Enemies
 
                 if (record.Instance != null)
                 {
+                    record.Instance.SetActive(false);
                     Destroy(record.Instance);
                 }
             }
@@ -156,6 +160,7 @@ namespace AdaptiveArena.Enemies
             BasicEnemy enemy = instance.GetComponent<BasicEnemy>();
             if (enemy != null)
             {
+                enemy.AssignRole(plan.RoleAt(_spawnedThisWave));
                 enemy.SetPatrolWaypoints(patrolWaypoints);
             }
 

@@ -16,7 +16,7 @@ Press `F3` to demonstrate live totals and the profile of the last completed wave
 
 `WaveManager` controls progression, intermissions and restart. `EnemySpawner` checks
 the cap, NavMesh and player distance before spawning. Health events drive death tracking.
-Phase 3 will evaluate whether a read-only playstyle profile can improve encounter variety.
+Phase 3 changes the next wave using the completed playstyle profile and health measurements.
 
 ---
 
@@ -360,9 +360,22 @@ The state interface means a boss or utility system can be added later without re
 controller.
 
 **Q: Where does the "adaptive" part come in?**
-Phase 3 identifies a playstyle after each completed wave. The next milestone
-will select a response. Today the same enemies spawn regardless of the profile.
-That separation lets us test measurement before evaluating the effects of a response.
+WaveManager reads the completed profile, previews a decision during the break
+and checks the evidence again when starting the wave. AdaptiveStrategy chooses
+roles from the smoothed weapon share. It uses damage and remaining health separately
+to control the spawn interval and reduce specialist numbers when the player struggles.
+A five-enemy wave can replace two basic enemies with rushers against gun use,
+casters against sword use or one of each against mixed use. EnemySpawner assigns
+roles only after finding a safe spawn. The active limit and total stay fixed.
+
+**Q: How can I demonstrate fairness?**
+
+Compare Standard and Adaptive runs using the same wave settings. F3 shows the
+active decision or upcoming preview. The first wave is identical. A player with low
+health receives a longer interval and fewer specialists even when their preferred
+weapon is clear. A caster fires a visible bolt with a fixed direction. Cover can
+intercept it after launch. The decision history lasts for one run. A controlled
+human comparison is still needed to evaluate difficulty and enjoyment.
 
 **Q: How do waves work?**
 A: `WaveManager` owns the run. It validates the `WaveDefinition[]` (3-5), asks `EnemySpawner`
@@ -428,7 +441,7 @@ code; `CharacterAssetBuilder` regenerates controllers and character prefabs. Bot
 the menu or in batch mode.
 
 **Q: What are the current limitations?**
-A: One melee archetype, a fixed wave schedule and a reused Punch animation for gunfire.
+The three roles share one animation rig. Gunfire still uses Punch. Pressure thresholds need human balance testing.
 Automated tests cover scripted scenarios. Human balance evaluation is pending.
 
 **Q: What is next?**
@@ -465,12 +478,13 @@ Assets/_Project/Scenes/Arena.unity     Generated playable scene
 Assets/_Project/Data/ArenaNavMesh.asset
 Assets/_Project/Data/EnvironmentKit.asset
 Assets/_Project/Data/PlaystyleSettings.asset
+Assets/_Project/Data/AdaptiveStrategy.asset
 Assets/_Project/Prefabs/Player/Player.prefab
 Assets/_Project/Prefabs/Enemies/BasicEnemy.prefab
 Assets/_Project/Prefabs/Characters/PlayerVisual.prefab, EnemyVisual.prefab
 Assets/_Project/Animations/Player/Player.controller, Animations/Enemy/Enemy.controller
 Assets/_Project/Materials/*.mat        28 materials including seven project shaders
-Assets/_Project/Scripts/...            32 runtime scripts (Player, Combat, Enemies, AI, Environment, UI, Data, Managers)
+Assets/_Project/Scripts/...            35 runtime scripts (Player, Combat, Enemies, AI, Environment, UI, Data, Managers)
 Assets/_Project/Editor/ArenaBuilder.cs
 Assets/_Project/Editor/CharacterAssetBuilder.cs
 Assets/_Project/Editor/EnvironmentAssetBuilder.cs

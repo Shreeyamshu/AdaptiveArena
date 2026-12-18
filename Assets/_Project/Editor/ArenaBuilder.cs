@@ -1457,6 +1457,14 @@ namespace AdaptiveArena.EditorTools
             SetRef(enemy, "health", enemyHealth);
             SetRef(enemy, "eyePoint", eyePoint.transform);
             SetInt(enemy, "lineOfSightMask", _environmentMask);
+            var orb = BuildSphere("Frost Bolt", temp.transform, Vector3.zero,
+                Vector3.one * .32f, Quaternion.identity, _glowCool);
+            RemoveCollider(orb);
+            orb.layer = _layerEnemy;
+            var bolt = orb.AddComponent<DemonBolt>();
+            SetInt(bolt, "hitMask", _environmentMask | _playerMask);
+            SetRef(enemy, "bolt", bolt);
+            orb.SetActive(false);
 
             EnemyAnimationAdapter animation = temp.AddComponent<EnemyAnimationAdapter>();
             SetRef(animation, "animator", visual.GetComponentInChildren<Animator>(true));
@@ -1533,6 +1541,15 @@ namespace AdaptiveArena.EditorTools
             SetRef(profiler, "gun", player.GetComponentInChildren<RangedWeapon>(true));
             SetRef(profiler, "sword", player.GetComponentInChildren<MeleeWeapon>(true));
             SetRef(profiler, "settings", tuning);
+            const string strategyPath = "Assets/_Project/Data/AdaptiveStrategy.asset";
+            var strategy = AssetDatabase.LoadAssetAtPath<AdaptiveStrategy>(strategyPath);
+            if (!strategy)
+            {
+                strategy = ScriptableObject.CreateInstance<AdaptiveStrategy>();
+                AssetDatabase.CreateAsset(strategy, strategyPath);
+            }
+            SetRef(manager, "strategy", strategy);
+            SetRef(manager, "profiler", profiler);
 
             if (hud != null)
             {
@@ -1661,11 +1678,11 @@ namespace AdaptiveArena.EditorTools
             // Telemetry readout (top-left).
             Vector2 topLeft = new Vector2(0, 1);
             RectTransform telemetryPanel = NewUi("Telemetry Panel", canvasRt);
-            SetRect(telemetryPanel, topLeft, topLeft, topLeft, new Vector2(24, -24), new Vector2(368, 252));
+            SetRect(telemetryPanel, topLeft, topLeft, topLeft, new Vector2(24, -24), new Vector2(388, 360));
             AddImage(telemetryPanel, backing);
-            HudPlate(telemetryPanel, "Telemetry Trim", topLeft, Vector2.zero, new Vector2(4, 252), trim);
+            HudPlate(telemetryPanel, "Telemetry Trim", topLeft, Vector2.zero, new Vector2(4, 360), trim);
             RectTransform telemetryRt = NewUi("Telemetry Text", telemetryPanel);
-            SetRect(telemetryRt, topLeft, topLeft, topLeft, new Vector2(20, -14), new Vector2(336, 226));
+            SetRect(telemetryRt, topLeft, topLeft, topLeft, new Vector2(20, -14), new Vector2(356, 334));
             Text telemetryText = AddText(telemetryRt, "", 18, TextAnchor.UpperLeft, new Color(.89f, .94f, 1f), font);
             telemetryPanel.gameObject.SetActive(false);
 

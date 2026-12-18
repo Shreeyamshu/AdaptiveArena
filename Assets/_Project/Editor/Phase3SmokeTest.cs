@@ -93,6 +93,10 @@ namespace AdaptiveArena.EditorTools
             var observer = new SerializedObject(profiler);
             observer.FindProperty("settings").objectReferenceValue = ScriptableObject.CreateInstance<PlaystyleSettings>();
             observer.ApplyModifiedPropertiesWithoutUndo();
+            var testStrategy = ScriptableObject.CreateInstance<AdaptiveStrategy>();
+            var setup = new SerializedObject(waves);
+            setup.FindProperty("strategy").objectReferenceValue = testStrategy;
+            setup.ApplyModifiedPropertiesWithoutUndo();
             var counts = new[] { 2, 3, 3, 3, 1 };
             var fixture = new WaveDefinition[counts.Length];
             for (int i = 0; i < counts.Length; i++)
@@ -115,6 +119,16 @@ namespace AdaptiveArena.EditorTools
                 {
                     while (waves.EnemiesAlive == 0) yield return null;
                     var enemy = Array.Find(Object.FindObjectsOfType<EnemyHealth>(), e => e.IsAlive);
+                    if (number == 2 && i == 2)
+                    {
+                        var rusher = enemy.GetComponent<BasicEnemy>();
+                        Check(rusher.Role == EnemyRole.Rusher && rusher.ChaseSpeed > 4.5f &&
+                            waves.CurrentPlan.Rushers == 1, "Ranged play produces a faster rusher");
+                        if (!rusher.Agent.Warp(new Vector3(0,0,-16))) throw new InvalidOperationException("Rusher placement failed");
+                        float until = Time.time + 2;
+                        while (Time.time < until && rusher.DistanceToPlayer() > 7) yield return null;
+                        Check(rusher.DistanceToPlayer() <= 7 && rusher.Agent.isOnNavMesh, "Rusher closes distance");
+                    }
                     enemy.GetComponent<BasicEnemy>().enabled = false;
                     var agent = enemy.GetComponent<NavMeshAgent>();
                     agent.isStopped = true;
@@ -153,6 +167,7 @@ namespace AdaptiveArena.EditorTools
                     while (!weapons.CurrentWeapon.IsReady) yield return null;
                     Check(waves.State == WaveManager.RunState.Intermission && weapons.CurrentWeapon.TryUse(telemetry)
                         && telemetry.RangedShots == 7 && profiler.Current.Shots == 6, "Intermission shot outside snapshot");
+                    Check(waves.UpcomingPlan.Rushers == 1 && waves.UpcomingPlan.Wave == 2, "Intermission previews upcoming plan");
                     Check(debugText.text.Contains("Wave 1") && debugText.text.Contains("Ranged") &&
                         debugText.text.Contains("Confidence"), "Opt-in HUD shows last completed profile");
                 }
@@ -227,6 +242,67 @@ namespace AdaptiveArena.EditorTools
                 profiler.Current.Classification == Style.Balanced, "Death preserves only the completed profile");
             waves.RestartRun();
             Check(health.IsAlive && profiler.Current.Wave == 0, "Death restart stays unclassified");
+            waves.StopRun();
+            Check(waves.ApplyWaveDefinitions(new[] {
+                new WaveDefinition(3, .1f, 1, 0), new WaveDefinition(5, .1f, 3, 0),
+                new WaveDefinition(3, .1f, 1, 0) }), "Caster scenario configured");
+            waves.StartRun();
+            weapons.Select(1);
+            for (int i = 0; i < 3; i++)
+            {
+                while (waves.EnemiesAlive == 0) yield return null;
+                var target = Array.Find(Object.FindObjectsOfType<EnemyHealth>(), e => e.IsAlive);
+                target.GetComponent<BasicEnemy>().enabled = false;
+                var nav = target.GetComponent<NavMeshAgent>();
+                nav.isStopped = true;
+                if (!nav.Warp(new Vector3(0,0,-24.4f))) throw new InvalidOperationException("Melee placement failed");
+                Physics.SyncTransforms();
+                while (target.IsAlive)
+                {
+                    while (!weapons.CurrentWeapon.IsReady) yield return null;
+                    weapons.CurrentWeapon.TryUse(telemetry);
+                }
+            }
+            while (waves.EnemiesAlive < 3) yield return null;
+            var caster = Array.Find(Object.FindObjectsOfType<BasicEnemy>(), e => e.IsAlive && e.Role == EnemyRole.Caster);
+            Check(caster && waves.CurrentPlan.Casters == 2 && waves.CurrentPlan.Basics == 3 &&
+                waves.CurrentPlan.Wave == 2 && waves.Decisions.Count == 2, "Live melee wave produces casters within cap");
+            while (!caster.PlayerTransform) yield return null;
+            caster.enabled = false;
+            var bolt = caster.GetComponentInChildren<DemonBolt>(true);
+            caster.Agent.isStopped = true;
+            if (!caster.Agent.Warp(new Vector3(0, 0, -18))) throw new InvalidOperationException("Caster placement failed");
+            var screen = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            screen.layer = LayerMask.NameToLayer("Environment");
+            screen.transform.position = new Vector3(0,1,-22);
+            screen.transform.localScale = new Vector3(3,3,.3f);
+            Physics.SyncTransforms();
+            Check(!caster.TryAttackPlayer(), "Cover blocks caster launch");
+            screen.SetActive(false);
+            Physics.SyncTransforms();
+            Check(caster.TryAttackPlayer() && bolt.gameObject.activeSelf && !caster.TryAttackPlayer(),
+                "Visible bolt with attack cooldown");
+            screen.SetActive(true);
+            Physics.SyncTransforms();
+            while (bolt.gameObject.activeSelf) yield return null;
+            Check(health.CurrentHealth == health.MaxHealth, "Cover intercepts a travelling bolt");
+            Object.Destroy(screen);
+            while (!caster.TryAttackPlayer()) yield return null;
+            while (bolt.gameObject.activeSelf) yield return null;
+            Check(health.CurrentHealth == health.MaxHealth - 8, "Clear projectile hits once");
+            if (!caster.Agent.Warp(new Vector3(0, 0, -22))) throw new InvalidOperationException("Retreat placement failed");
+            caster.enabled = true;
+            float waitUntil = Time.time + 1.6f;
+            while (Time.time < waitUntil && caster.DistanceToPlayer() < 5.2f) yield return null;
+            Check(caster.Agent.isOnNavMesh && caster.DistanceToPlayer() >= 5.2f, "Caster retreats on navigable ground");
+            waves.StopRun();
+            Check(waves.Decisions.Count == 0 && waves.EnemiesAlive == 0, "Stopping clears roles and decisions");
+            var mode = new SerializedObject(testStrategy);
+            mode.FindProperty("adaptive").boolValue = false;
+            mode.ApplyModifiedPropertiesWithoutUndo();
+            waves.StartRun();
+            Check(!waves.AdaptiveMode, "Standard mode latched on new run");
+
             yield return null;
             Check(runtimeError == null, "No runtime errors or exceptions");
         }

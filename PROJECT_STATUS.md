@@ -6,9 +6,9 @@
 >
 > **Update this file at the end of every development phase.**
 >
-> Updated 2026-12-18. Phase 3 adds playstyle profiling to the local Phase 2.5 moonlit
-> fortress. The current milestone covers profiling. Work is on
-> `Phase2-Wave-System`. Commit and push both require explicit approval.
+> Updated 2026-12-18. Phase 3 now uses completed playstyle profiles to choose
+> Demon roles and spawn timing. Work is on `Phase2-Wave-System`.
+> Commit and push both require explicit approval.
 
 ---
 
@@ -25,9 +25,9 @@ previous chat.
 | Phase 2 feature commit | `c6ef223` — "Implement Phase 2 wave survival and character visuals" |
 | Handoff docs commits | `c425990` (handoff snapshot + `AGENTS.md`) plus a follow-up push-status note; run `git log --oneline -3` |
 | Remote | `origin/Phase2-Wave-System` — pushed 2026-12-18 (PR link: `.../pull/new/Phase2-Wave-System`) |
-| Working tree | Phase 2.5 and Phase 3 profiling changes based on `359ce49` |
+| Working tree | Adaptive waves and specialist roles based on pushed commit `dec97e5` |
 | Phase 2 state | **COMPLETE and verified** |
-| Next phase | **the next Phase 3 milestone — strategy selection and fairness limits, pending approval** |
+| Next phase | Phase 3 balance review and matched Standard vs Adaptive evaluation |
 | Unity editor | **2022.3.58f1** (Windows install path in §7; adjust for other machines) |
 
 **First actions for the next agent**
@@ -84,8 +84,7 @@ Development is phased:
   telemetry recording, one basic melee enemy with an FSM, prototype side-alcove spawner, HUD.
 - **Phase 2 (done):** configurable 3-5 wave survival run, intermissions, run completion,
   death/restart, imported low-poly Warrior/Orc character visuals and animation adapters.
-- **Phase 3:** completed-wave playstyle classification and F3 readout. Enemy roles,
-  strategy selection and composition changes are future milestones.
+- **Phase 3:** completed-wave classification, wave planning, rushers, casters and F3 decision display.
 
 Phase 2 deliberately excludes boss encounters, adaptive AI, extra enemy varieties,
 save/load, multiplayer and player character modelling.
@@ -108,7 +107,7 @@ Feature.Development 1.0.1, plus built-in modules.
 
 ## 2. Current phase and completed phases
 
-**Current phase** — Phase 3 playstyle profiling. See §7 for checks and §10 for the model.
+**Current phase** — Phase 3 adaptive waves. See §7 for checks and §10 for the model.
 
 The arena builder now creates a mountain fortress with two faceted ridges, a distant forest,
 orchards, broken arcades, twin towers, 22 animated fire baskets and bronze-inlaid paving.
@@ -138,8 +137,8 @@ clears telemetry and profiling history. A partial wave spanning the reset is dis
 | Phase 1.5 | Lighting/material pass, CC0 environment assets, prefab wrappers, NavMesh/verification, docs | **Completed and verified** |
 | Phase 2 | 3-5 wave survival, intermission/run completion, death/restart, imported Warrior/Orc visuals, animation adapters, Phase 2 tooling | **Completed and verified** |
 | Phase 2.5 | Moonlit fortress, Rogue and Demon, shoulder view, HUD, feedback and combat regressions | Local review |
-| Phase 3 | Read-only snapshots, per-wave profile and F3 display | Local review |
-| Remaining Phase 3 | Strategy selection, enemy variety, adaptive composition and evaluation | Pending |
+| Phase 3 | Profiles, strategy selection, adaptive waves, specialist roles and F3 display | Local review |
+| Remaining Phase 3 | Human balance testing and matched evaluation | Pending |
 
 Phase 1 was delivered as generated content (scene/prefabs/materials/NavMesh produced by an
 editor builder script) plus 20 runtime C# scripts and 3 editor scripts. Phase 1.5 added one
@@ -199,7 +198,7 @@ screenshots captured (overview, centre, gate, west, east).
 | Ranged weapon | Hitscan ray from camera, damages first `IDamageable`, tracer, shot/hit telemetry | `RangedWeapon` |
 | Melee weapon | OverlapSphere arc, per-swing dedupe, swing feedback, attack/hit telemetry | `MeleeWeapon` |
 | Weapon switching | Weapon list, keys 1/2, mouse wheel cycling, LMB routing, `OnWeaponChanged` | `WeaponSwitcher` |
-| Playstyle | Reads completed waves, separates performance metrics from weapon preference, F3 only | `PlaystyleProfiler`, `PlaystyleProfile` |
+| Playstyle | Reads completed waves, separates performance metrics from weapon preference, informs wave planning and F3 | `PlaystyleProfiler`, `PlaystyleProfile` |
 | Combat telemetry | Records all player combat/movement statistics; read-only API; resettable | `PlayerTelemetry` |
 | Enemy health | 60 HP, `IDamageable`, `OnDied`, delayed destroy | `EnemyHealth` |
 | Enemy controller | Shared enemy data/actions: detection, LOS raycast, move/stop/face, attack cooldown, owns FSM | `BasicEnemy` |
@@ -244,16 +243,16 @@ screenshots captured (overview, centre, gate, west, east).
 `Materials/` holds Courtyard, HighlandSky, HighlandFacets, ContactShade and Embers shaders.
 `Data/HighlandRidges.asset` and `Data/CourtyardGrass.asset` are generated meshes.
 
-### Runtime scripts (32) — `Assets/_Project/Scripts/`
+### Runtime scripts (35) — `Assets/_Project/Scripts/`
 | Folder | Files |
 | --- | --- |
 | `Player/` | `PlayerMotor.cs`, `ThirdPersonCamera.cs`, `PlayerHealth.cs`, `PlayerAnimationAdapter.cs`, `CombatFeedback.cs` |
 | `Combat/` | `IDamageable.cs`, `WeaponBase.cs`, `RangedWeapon.cs`, `MeleeWeapon.cs`, `WeaponSwitcher.cs` |
-| `Enemies/` | `EnemyHealth.cs`, `BasicEnemy.cs`, `EnemySpawner.cs`, `EnemyAnimationAdapter.cs` |
+| `Enemies/` | `EnemyHealth.cs`, `BasicEnemy.cs`, `EnemySpawner.cs`, `EnemyAnimationAdapter.cs`, `DemonBolt.cs` |
 | `AI/` | `IEnemyState.cs`, `EnemyStateMachine.cs`, `PatrolState.cs`, `ChaseState.cs`, `AttackState.cs`, `ReturnToPatrolState.cs` |
 | `Environment/` | `PrototypeSideGateSpawner.cs` (preserved reference; no longer instantiated) |
 | `UI/` | `HUDController.cs` |
-| `Data/` | `PlayerTelemetry.cs`, `EnvironmentKit.cs`, `WaveDefinition.cs`, `IPlayerTelemetryReader.cs`, `TelemetrySnapshot.cs`, `PlaystyleSettings.cs`, `PlaystyleProfile.cs`, `PlaystyleProfiler.cs` |
+| `Data/` | `PlayerTelemetry.cs`, `EnvironmentKit.cs`, `WaveDefinition.cs`, `IPlayerTelemetryReader.cs`, `TelemetrySnapshot.cs`, `PlaystyleSettings.cs`, `PlaystyleProfile.cs`, `PlaystyleProfiler.cs`, `AdaptiveStrategy.cs`, `AdaptiveWavePlan.cs` |
 | `Managers/` | `GameManager.cs`, `WaveManager.cs` |
 
 ### Editor scripts (14) — `Assets/_Project/Editor/`
@@ -451,7 +450,21 @@ Test**. The Phase 1 `Phase1Validator`/`PlayModeSmokeTest` are preserved unchange
 historical gates; they intentionally fail against Phase 2 (they assert the removed
 `PrototypeSideGateSpawner` and "exactly 2 enemies").
 
-### Phase 3 verification, 2026-12-18
+### Phase 3 adaptive waves, 2026-12-18
+
+After fixing a missing import, the character and arena builders passed
+(`arena25_adaptChar.log`, `arena25_adaptScene.log`). All 20 authored wave fields
+match `dec97e5`. Unity passed all 40 strategy and profile checks
+(`arena25_adaptRules.log`) and 34 Play Mode checks on the RTX 2050
+(`arena25_adaptLive.log`). These include pursuit, retreat, cover before and
+after launch, a single projectile hit, reset, restart and Standard mode selection.
+The smoke test uses temporary wave settings. No human balance study was run.
+The headless repeat passed all 34 checks (`arena25_adaptHeadless.log`).
+Phase 2 passed 63 validation and 34 Play Mode checks with zero runtime errors
+(`arena25_adaptStatic.log`, `arena25_adaptSmoke.log`). The rendered arena review
+reported `ARENA_REVIEW_PASS` in `arena25_adaptGraphics.log`.
+
+### Earlier Phase 3 profiling verification, 2026-12-18
 
 The following Unity 2022.3.58f1 batch runs were sequential on Windows. Logs are
 under `%LOCALAPPDATA%\Temp\opencode`. The project still uses Built-in rendering,
@@ -679,33 +692,32 @@ and leave the last qualified score intact. Confidence saturates at twice the min
 It measures sample coverage. Health, damage, accuracy, duration, movement, defeats
 and hit distance remain separate observations. See VIVA_NOTES §8 for a worked example.
 
-the next Phase 3 milestone should consume the completed profile through `PlaystyleProfiler.Current`
-before starting the next wave. Keep tactics and performance adjustment independent.
-Explicitly handle empty, stale or insufficient profiles. Preserve the original
-wave settings and spawn safety checks. No adaptive strategy has been applied yet.
+### Adaptive wave planning
 
-### 3.2 Adaptive composition
-- Bias `WaveDefinition` composition (or spawn mix) from the profile: e.g., more melee when
-  the player favours ranged, pressure/flankers when the player is passive.
-- Keep `WaveManager` authoritative for run state; composition remains data-driven.
+WaveManager previews a plan after the profile updates and checks again at wave
+start so a telemetry reset cancels stale evidence. It keeps decisions for the
+current run. Standard mode, wave one and insufficient or stale profiles use
+the authored waves. The Adaptive checkbox in Data/AdaptiveStrategy.asset is
+read at run start. ArenaBuilder reuses the asset across rebuilds.
 
-### 3.3 Adaptive enemy behaviour
-- Add FSM parameters/thresholds influenced by the profile (aggression, preferred range,
-  dodge/flank tendency) as new states or tunables, not by rewriting `BasicEnemy` into a
-  monolith.
+AdaptiveStrategy chooses up to 40% specialists rounded down, capped at four
+by default. Gun use draws rushers, sword use draws casters and a balanced
+profile splits the budget with odd slots going to rushers. Heavy damage or
+low health halves that budget and slows spawning. Strong performance shortens
+intervals. Both adjustments start from the authored interval and are limited
+to 10% by default. A relief wave cannot lead directly to increased pressure.
 
-### 3.4 Enemy variety
-- Plan basic melee, fast rushers and ranged enemies. The Phase 3 brief excludes bosses.
+EnemySpawner assigns the planned role at a successful spawn. Orange rushers
+chase faster. Blue casters retreat when crowded and launch dodgeable DemonBolt
+projectiles that cover can intercept. These variants share the Demon prefab,
+root collision and state machine. Enemies never read the telemetry. F3 shows
+the plan and reason. Counts, caps, breaks and spawn safety stay designer-owned.
 
-### 3.5 Evaluation
-- Separate playstyle from performance adjustment. Record decision reasons and compare
-  matched standard and adaptive modes with local exports. Use stable profiles and bounded changes.
+### Evaluation still needed
 
-### 3.6 Verification additions
-- Extend the existing Phase 3 validator and smoke test as strategy and enemy roles
-  are approved. Keep the Phase 1 historical checks and the Phase 2 regression gates.
-- Re-run builder → validator → smoke test and record evidence here.
-
+Play matched Standard and Adaptive runs on the normal five waves. Review bolt
+visibility, retreat behaviour near walls, difficulty and perceived fairness.
+Local export for comparing runs remains future work.
 
 ---
 

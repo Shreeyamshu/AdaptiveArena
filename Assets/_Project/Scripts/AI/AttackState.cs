@@ -1,4 +1,6 @@
 using UnityEngine;
+using UnityEngine.AI;
+using AdaptiveArena.Data;
 using AdaptiveArena.Enemies;
 
 namespace AdaptiveArena.AI
@@ -12,6 +14,7 @@ namespace AdaptiveArena.AI
     /// </summary>
     public class AttackState : IEnemyState
     {
+        private float nextRetreat;
         public string Name => "Attack";
 
         private readonly BasicEnemy _enemy;
@@ -42,14 +45,26 @@ namespace AdaptiveArena.AI
                 return;
             }
 
-            // Slight hysteresis on the upper bound avoids state flicker at the
-            // edge of attack range.
-            if (distance > _enemy.AttackRange * 1.15f || !_enemy.CanSeePlayer(_enemy.AttackRange + 2f))
+            // Resume pursuit as soon as the target is outside usable attack range.
+            if (distance > _enemy.AttackRange || !_enemy.CanSeePlayer(_enemy.AttackRange + 2f))
             {
                 _enemy.ChangeState(new ChaseState(_enemy));
                 return;
             }
 
+            if (_enemy.Role == EnemyRole.Caster && Time.time >= nextRetreat)
+            {
+                nextRetreat = Time.time + .35f;
+                var agent = _enemy.Agent;
+                Vector3 away = _enemy.transform.position - _enemy.PlayerTransform.position;
+                away.y = 0;
+                Vector3 goal = _enemy.transform.position + away.normalized * 4;
+                if (distance < 6 && agent.isOnNavMesh &&
+                    NavMesh.SamplePosition(goal, out NavMeshHit point, 1, agent.areaMask) &&
+                    !agent.Raycast(point.position, out _))
+                    _enemy.MoveTo(point.position, 3.5f);
+                else _enemy.StopMoving();
+            }
             _enemy.FacePlayer();
             _enemy.TryAttackPlayer();
         }

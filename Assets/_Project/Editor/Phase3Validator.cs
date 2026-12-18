@@ -21,7 +21,11 @@ namespace AdaptiveArena.EditorTools
             {
                 ValidateScene();
                 var defaults = ScriptableObject.CreateInstance<PlaystyleSettings>();
-                try { ValidateProfiles(defaults); }
+                try
+                {
+                    ValidateStrategies(defaults);
+                    ValidateProfiles(defaults);
+                }
                 finally { Object.DestroyImmediate(defaults); }
                 Debug.Log("PHASE3_VALIDATION_PASS");
                 EditorApplication.Exit(0);
@@ -70,6 +74,56 @@ namespace AdaptiveArena.EditorTools
                 Check(!File.ReadAllText(file).Contains("PlayerTelemetry"), Path.GetFileName(file) + " telemetry isolation");
             Check(!File.ReadAllText(scripts + "Enemies/BasicEnemy.cs").Contains("PlayerTelemetry"),
                 "BasicEnemy telemetry isolation");
+        }
+
+        private static void ValidateStrategies(PlaystyleSettings settings)
+        {
+            var manager = new SerializedObject(Object.FindObjectOfType<WaveManager>());
+            Check(manager.FindProperty("strategy").objectReferenceValue is AdaptiveStrategy configured &&
+                configured.IsValid && manager.FindProperty("profiler").objectReferenceValue == Object.FindObjectOfType<PlaystyleProfiler>(),
+                "Valid strategy and completed-wave observer");
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Enemies/BasicEnemy.prefab");
+            var bolt = prefab.GetComponentInChildren<AdaptiveArena.Enemies.DemonBolt>(true);
+            Check(bolt && !bolt.gameObject.activeSelf && !bolt.GetComponent<Collider>() &&
+                new SerializedObject(prefab.GetComponent<AdaptiveArena.Enemies.BasicEnemy>()).FindProperty("bolt").objectReferenceValue == bolt,
+                "Caster projectile is wired and inert at spawn");
+            var rules = ScriptableObject.CreateInstance<AdaptiveStrategy>();
+            try
+            {
+                var baseline = new WaveDefinition(12, .8f, 6, 0);
+                PlaystyleProfile Profile(int shots, int swings, float damage = 0, float health = 100) =>
+                    new PlaystyleProfile(1, 3, 10, default,
+                        new TelemetrySnapshot(0, shots, 0, swings, 0, 0, damage, health, 100, 0, 0, 0),
+                        .25f, .55f, settings, default);
+                var gun = Profile(12, 0);
+                var rush = rules.Select(2, baseline, gun, default, true);
+                var cast = rules.Select(2, baseline, Profile(0, 12), default, true);
+                var mix = rules.Select(2, baseline, Profile(11, 5), default, true);
+                Check(rush.Rushers == 4 && rush.Casters == 0 && cast.Casters == 4 && cast.Rushers == 0 &&
+                    mix.Rushers == 2 && mix.Casters == 2, "Role selection and specialist limit");
+                int fast = 0, ranged = 0;
+                for (int i = 0; i < mix.Total; i++)
+                {
+                    if (mix.RoleAt(i) == EnemyRole.Rusher) fast++;
+                    if (mix.RoleAt(i) == EnemyRole.Caster) ranged++;
+                }
+                Check(fast == mix.Rushers && ranged == mix.Casters, "Spawn slots match decision");
+                var easy = rules.Select(2, baseline, Profile(12, 0, 30, 70), default, true);
+                Check(easy.Rushers == 2 && easy.Pressure == -1 && Mathf.Approximately(easy.Interval,.88f) &&
+                    rules.Select(2, baseline, Profile(0, 12, 0, 25), default, true).Pressure == -1,
+                    "Damage or low health eases pressure independently of style");
+                Check(Mathf.Approximately(rush.Interval,.72f) &&
+                    rules.Select(2,baseline,gun,easy,true).Pressure == 0, "Bounded acceleration and gradual recovery");
+                Check(rules.Select(2,new WaveDefinition(3,.7f,1,0),gun,default,true).Interval == .7f,
+                    "Minimum interval respected");
+                Check(rules.Select(2,baseline,gun,default,false).Basics == 12 &&
+                    rules.Select(2,baseline,Profile(3,0),default,true).Interval == .8f &&
+                    rules.Select(3,baseline,gun,default,true).Basics == 12 &&
+                    rules.Select(1,baseline,gun,default,true).Basics == 12, "Standard, sparse, stale and opening fallbacks");
+                Check(baseline.EnemyCount == 12 && baseline.SpawnInterval == .8f &&
+                    baseline.MaxActiveEnemies == 6, "Authored budget unchanged");
+            }
+            finally { Object.DestroyImmediate(rules); }
         }
 
         private static void ValidateProfiles(PlaystyleSettings tuning)

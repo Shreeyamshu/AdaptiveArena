@@ -185,6 +185,15 @@ namespace AdaptiveArena.UI
                 $"Damage taken   {telemetry.DamageTaken:0}     Moving   {telemetry.TimeSpentMoving:0.0}s\n" +
                 $"Average hit distance   {telemetry.AverageAttackDistance:0.0} m\n\n" +
                 "<color=#FFC773><b>PLAYSTYLE</b></color>\n" + style;
+
+            if (!waveManager || waveManager.CurrentPlan.Wave == 0) return;
+            bool upcoming = waveManager.State == WaveManager.RunState.Intermission &&
+                waveManager.UpcomingPlan.Wave > 0 && profile.Wave != 0;
+            var plan = upcoming ? waveManager.UpcomingPlan : waveManager.CurrentPlan;
+            string mode = waveManager.AdaptiveMode ? "ADAPTIVE" : "STANDARD";
+            telemetryText.text += $"\n\n<color=#FFC773><b>{mode}   /   WAVE {plan.Wave}</b></color>\n" +
+                $"{plan.Reason}\nBasic {plan.Basics}   Rush {plan.Rushers}   Caster {plan.Casters}\n" +
+                $"Spawn interval   {plan.Interval:0.00}s";
         }
 
         private void UpdateEnemyTarget()

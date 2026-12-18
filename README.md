@@ -1,8 +1,8 @@
-# Adaptive Arena — Phase 3 (Playstyle profiling)
+# Adaptive Arena — Phase 3 (Adaptive waves)
 
-Fight three to five waves of melee Demons in a moonlit mountain fortress. The Rogue carries
+Fight three to five waves of Demons in a moonlit mountain fortress. The Rogue carries
 a hand cannon and a dagger in the Sword slot. The shoulder camera switches to first person with `V`.
-Phase 3 profiles each completed wave. Enemy tactics and wave composition remain fixed.
+Phase 3 uses the last completed wave to choose the next Demon mix and spawn timing.
 
 For the implementation write-up (asset provenance, script inventory, design rationale,
 and viva questions) see [`VIVA_NOTES.md`](VIVA_NOTES.md).
@@ -42,7 +42,7 @@ an upgrade prompt; the project was authored and verified against 58f1.
 | `2` | Equip Sword |
 | `Mouse Wheel` | Cycle Gun ↔ Sword |
 | `V` | Toggle first-person / third-person camera |
-| `F3` | Toggle live telemetry and the last completed wave’s profile (hidden at startup) |
+| `F3` | Toggle telemetry, profile and wave plan (hidden at startup) |
 | `Esc` | Release cursor (click to re-lock) |
 | `R` | Restart the run while dead/complete, otherwise reset telemetry |
 
@@ -72,6 +72,30 @@ Melee, and comparable time using both weapons gives Balanced.
 - Edit `Assets/_Project/Data/PlaystyleSettings.asset` in the Inspector to tune
   minimum attacks, dominance, hysteresis and new-wave weight. Rebuilding the arena
   reuses this asset. No personal data is collected or transmitted.
+
+## Adaptive waves
+
+Play with **Adaptive** checked in `Assets/_Project/Data/AdaptiveStrategy.asset`.
+Uncheck it before starting a run to play Standard mode. Both modes profile play.
+Standard uses the original basic Demons and authored timing throughout.
+
+Press **F3** to see the reason, counts and spawn interval. During intermission
+the panel previews the next wave. The opening wave and waves without usable
+evidence use the original settings. A reset discards the evidence before spawning.
+
+- Ranged players face orange rushers with a 6.2 m/s chase speed.
+- Melee players face blue casters that retreat inside 6 m when there is space.
+  They fire straight bolts from up to 11 m away. Sidestep or use cover.
+- Balanced play splits specialist slots between both roles, with odd slots going
+  to rushers. The default budget is 40% rounded down, capped at four.
+- Taking at least 25% of max health in damage or finishing at 35% health or less
+  halves the specialist budget and lengthens the spawn interval by 10%.
+  At 80% health or more with zero damage, the interval shortens by up to 10%
+  without accelerating below 0.7 seconds. Recovery from relief passes through normal pace.
+
+The original counts, simultaneous caps, intermissions and spawn safety checks
+apply to every mode. For example, a clean gun-only opening wave gives three basic
+Demons and two rushers in Wave 2 at 1.08 seconds per spawn.
 
 ## What Phase 1 Implements
 
@@ -192,17 +216,19 @@ Assets/_Project/
   Scripts/
     Player/   PlayerMotor, ThirdPersonCamera, PlayerHealth, PlayerAnimationAdapter, CombatFeedback
     Combat/   IDamageable, WeaponBase, RangedWeapon, MeleeWeapon, WeaponSwitcher
-    Enemies/  EnemyHealth, BasicEnemy, EnemySpawner, EnemyAnimationAdapter
+    Enemies/  EnemyHealth, BasicEnemy, EnemySpawner, EnemyAnimationAdapter, DemonBolt
     AI/       IEnemyState, EnemyStateMachine, PatrolState, ChaseState,
               AttackState, ReturnToPatrolState
     Environment/ PrototypeSideGateSpawner (historical reference, not used)
     UI/       HUDController
-    Data/     PlayerTelemetry, EnvironmentKit, WaveDefinition
+    Data/     PlayerTelemetry, EnvironmentKit, WaveDefinition, IPlayerTelemetryReader,
+              TelemetrySnapshot, PlaystyleSettings, PlaystyleProfile, PlaystyleProfiler,
+              AdaptiveStrategy, AdaptiveWavePlan
     Managers/ GameManager, WaveManager
   Editor/
     ArenaReview.cs                Render arena views and test routes, cameras and combat
     HighlandLandscape.cs          Generate scenery meshes
-    ArenaBuilder.cs               Rebuilds the scene/prefabs/materials/NavMesh + Phase 2 wiring
+    ArenaBuilder.cs               Rebuilds the scene/prefabs/materials/NavMesh and wires adaptive waves
     CharacterAssetBuilder.cs      Builds character materials, controllers and visual prefabs
     EnvironmentAssetBuilder.cs    Rebuilds the 559 wrappers + EnvironmentKit catalog
     Phase1Validator.cs            Historical Phase 1 static validation (unchanged)
@@ -281,9 +307,10 @@ scene wiring, the reader interface, enemy isolation and synthetic wave measureme
 The Play Mode test uses the generated scene, temporary default profile tuning,
 five short waves and stationary targets. Real weapons and health events drive the
 counters. The test also restarts and combines four gunshots with two sword swings
-to check a Balanced result. Neither test saves changes to designer tuning or the scene.
+to check a Balanced result. Live trials check pursuit, retreat, bolt impacts and cover.
+Neither test saves changes to designer tuning or the scene.
 To capture the mixed profile, omit `-nographics` from the Phase 3 smoke command and
-add `-reviewDir "$env:TEMP\Arena3A"`. Unity writes `profile.png` to that directory.
+add `-reviewDir "$env:TEMP\ArenaPhase3"`. Unity writes `profile.png` to that directory.
 
 ### Phase 2.5 visual and combat review
 
@@ -308,7 +335,13 @@ a silent 4.5-second MP4 staged with the two visual prefabs and their controllers
 That clip demonstrates their poses and uses scripted timing. The combat checks
 above use the gameplay components.
 
-### Phase 3 results, 2026-12-18
+### Adaptive wave results, 2026-12-18
+
+Both builders passed. Unity passed 40 Phase 3 validation checks and 34 Play Mode
+checks with graphics enabled. The Phase 2 regression suite passed 63 validation
+and 34 Play Mode checks. All 20 saved wave fields matched commit `dec97e5`.
+
+### Earlier Phase 3 profiling results, 2026-12-18
 
 Unity passed 31 profile validation checks and 22 Play Mode checks with graphics
 and again headlessly. The existing Phase 2 checks passed 63/63 and 34/34, with zero
@@ -349,7 +382,7 @@ zero-second intermissions, summary, restart and survival-clock checks. See
 
 ## Current scope and limitations
 
-- One melee Demon archetype. Adaptive decisions and additional roles are future work.
+- Three roles share the Demon rig. Human balance evaluation and research export remain pending.
 - The HUD and summary report telemetry. Pressing `R` during combat resets those statistics.
 - Wind and gameplay effects use synthesised audio. The gun still uses the Rogue's Punch clip.
 - Character visuals/controllers and the scene/prefabs/materials/NavMesh are generated by
@@ -358,11 +391,8 @@ zero-second intermissions, summary, restart and survival-clock checks. See
 - The Ultimate Monsters `License.txt` is mislabelled ("Ultimate Platformer Pack") but grants
   CC0; see [`THIRD_PARTY_ASSETS.md`](THIRD_PARTY_ASSETS.md).
 
-## Suggested Next Phase
+## Next steps
 
-1. **Adaptive profile** — read `PlayerTelemetry` (accuracy, attack distance, movement,
-   damage taken) into a smoothed playstyle signal.
-2. **Adaptive composition** — bias `WaveDefinition` composition/spawn mix from the profile.
-3. **Adaptive behaviour** — expose FSM tunables (aggression, preferred range) to the profile.
-4. **Enemy variety** — evaluate fast and ranged variants against a matched standard mode.
-5. **Evaluation** — log explainable decisions and per-wave measurements locally.
+Compare matched Standard and Adaptive runs on the five authored waves.
+Review specialist visibility, damage and pacing with players. Add local
+per-wave exports for the evaluation.

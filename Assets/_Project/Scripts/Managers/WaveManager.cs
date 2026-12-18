@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using AdaptiveArena.Combat;
 using AdaptiveArena.Data;
@@ -82,6 +83,22 @@ namespace AdaptiveArena.Managers
         [Header("Run Flow")]
         [SerializeField] private bool autoStart = true;
         [SerializeField] private float startDelay = 1.5f;
+
+        [SerializeField] private AdaptiveStrategy strategy;
+        [SerializeField] private PlaystyleProfiler profiler;
+        private readonly List<AdaptiveWavePlan> decisions = new List<AdaptiveWavePlan>(5);
+        public IReadOnlyList<AdaptiveWavePlan> Decisions => decisions;
+        public bool AdaptiveMode { get; private set; }
+        public AdaptiveWavePlan CurrentPlan => decisions.Count == 0 ? default : decisions[decisions.Count - 1];
+        public AdaptiveWavePlan UpcomingPlan { get; private set; }
+
+        private AdaptiveWavePlan PlanFor(int index)
+        {
+            var profile = profiler ? profiler.Current : default;
+            if (strategy) return strategy.Select(index + 1, waves[index], profile, CurrentPlan, AdaptiveMode);
+            return new AdaptiveWavePlan(index + 1, waves[index], profile, 0, 0,
+                waves[index].SpawnInterval, 0, "Standard mode");
+        }
 
         private int _currentWaveIndex;
         private int _spawnedThisWave;
@@ -228,6 +245,8 @@ namespace AdaptiveArena.Managers
                 spawner.StopSpawning(true);
             }
 
+            decisions.Clear();
+            UpcomingPlan = default;
             SetState(RunState.Idle);
         }
 
@@ -271,13 +290,17 @@ namespace AdaptiveArena.Managers
             SetState(RunState.WaveStarting);
             Announcement?.Invoke("WAVE " + (index + 1), 1.5f);
 
-            if (spawner == null || !spawner.BeginWave(wave.EnemyCount, wave.SpawnInterval, wave.MaxActiveEnemies))
+            // Recheck evidence after intermission in case the player reset the counters.
+            var plan = PlanFor(index);
+            UpcomingPlan = default;
+            if (spawner == null || !spawner.BeginWave(plan.Total, plan.Interval, wave.MaxActiveEnemies, plan))
             {
                 Debug.LogError("[WaveManager] EnemySpawner could not begin wave " + (index + 1) + ".");
                 StopRun();
                 return;
             }
 
+            decisions.Add(plan);
             SetState(RunState.WaveInProgress);
             WaveStarted?.Invoke(index + 1, TotalWaves);
         }
@@ -329,6 +352,7 @@ namespace AdaptiveArena.Managers
             }
 
             WaveDefinition wave = waves[_currentWaveIndex];
+            UpcomingPlan = PlanFor(_currentWaveIndex + 1);
             float duration = wave != null ? wave.IntermissionDuration : 0f;
             if (duration <= 0f)
             {
@@ -393,6 +417,9 @@ namespace AdaptiveArena.Managers
 
         private void ResetRunCounters()
         {
+            decisions.Clear();
+            UpcomingPlan = default;
+            AdaptiveMode = strategy && strategy.Adaptive;
             _currentWaveIndex = 0;
             _spawnedThisWave = 0;
             _defeatedThisWave = 0;
