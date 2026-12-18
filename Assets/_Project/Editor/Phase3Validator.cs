@@ -67,6 +67,8 @@ namespace AdaptiveArena.EditorTools
                 !panel.activeSelf && hud.FindProperty("telemetryText").objectReferenceValue is UnityEngine.UI.Text label &&
                 label.transform.IsChildOf(panel.transform), "F3 panel starts hidden and owns its readout");
             var api = typeof(IPlayerTelemetryReader).GetMethods();
+            Check(hud.FindProperty("researchText").objectReferenceValue is UnityEngine.UI.Text research &&
+                research.gameObject.activeSelf, "Research display wired and available in both modes");
             Check(api.Length == 2 && Array.TrueForAll(api, m => m.Name == "get_ResetVersion" ||
                 m.Name == "Capture" && m.ReturnType == typeof(TelemetrySnapshot)), "Read-only interface");
             const string scripts = "Assets/_Project/Scripts/";

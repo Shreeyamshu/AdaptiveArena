@@ -7,7 +7,8 @@
 > **Update this file at the end of every development phase.**
 >
 > Updated 2026-12-18. Phase 3 now uses completed playstyle profiles to choose
-> Demon roles and spawn timing. Work is on `Phase2-Wave-System`.
+> Demon roles and spawn timing. Paired Standard and Adaptive trials support
+> local CSV export. Work is on `Phase2-Wave-System`.
 > Commit and push both require explicit approval.
 
 ---
@@ -25,7 +26,7 @@ previous chat.
 | Phase 2 feature commit | `c6ef223` — "Implement Phase 2 wave survival and character visuals" |
 | Handoff docs commits | `c425990` (handoff snapshot + `AGENTS.md`) plus a follow-up push-status note; run `git log --oneline -3` |
 | Remote | `origin/Phase2-Wave-System` — pushed 2026-12-18 (PR link: `.../pull/new/Phase2-Wave-System`) |
-| Working tree | Adaptive waves and specialist roles based on pushed commit `dec97e5` |
+| Phase 3 milestone | Paired mode comparison and CSV export follow adaptive wave commit `89ce495` |
 | Phase 2 state | **COMPLETE and verified** |
 | Next phase | Phase 3 balance review and matched Standard vs Adaptive evaluation |
 | Unity editor | **2022.3.58f1** (Windows install path in §7; adjust for other machines) |
@@ -137,7 +138,8 @@ clears telemetry and profiling history. A partial wave spanning the reset is dis
 | Phase 1.5 | Lighting/material pass, CC0 environment assets, prefab wrappers, NavMesh/verification, docs | **Completed and verified** |
 | Phase 2 | 3-5 wave survival, intermission/run completion, death/restart, imported Warrior/Orc visuals, animation adapters, Phase 2 tooling | **Completed and verified** |
 | Phase 2.5 | Moonlit fortress, Rogue and Demon, shoulder view, HUD, feedback and combat regressions | Local review |
-| Phase 3 | Profiles, strategy selection, adaptive waves, specialist roles and F3 display | Local review |
+| Phase 3 | Profiles, strategies, adaptive waves, specialist roles and F3 display | Pushed |
+| Phase 3 | Matched runs, results HUD and local CSVs | Implemented and verified |
 | Remaining Phase 3 | Human balance testing and matched evaluation | Pending |
 
 Phase 1 was delivered as generated content (scene/prefabs/materials/NavMesh produced by an
@@ -243,7 +245,7 @@ screenshots captured (overview, centre, gate, west, east).
 `Materials/` holds Courtyard, HighlandSky, HighlandFacets, ContactShade and Embers shaders.
 `Data/HighlandRidges.asset` and `Data/CourtyardGrass.asset` are generated meshes.
 
-### Runtime scripts (35) — `Assets/_Project/Scripts/`
+### Runtime scripts (36) — `Assets/_Project/Scripts/`
 | Folder | Files |
 | --- | --- |
 | `Player/` | `PlayerMotor.cs`, `ThirdPersonCamera.cs`, `PlayerHealth.cs`, `PlayerAnimationAdapter.cs`, `CombatFeedback.cs` |
@@ -252,7 +254,7 @@ screenshots captured (overview, centre, gate, west, east).
 | `AI/` | `IEnemyState.cs`, `EnemyStateMachine.cs`, `PatrolState.cs`, `ChaseState.cs`, `AttackState.cs`, `ReturnToPatrolState.cs` |
 | `Environment/` | `PrototypeSideGateSpawner.cs` (preserved reference; no longer instantiated) |
 | `UI/` | `HUDController.cs` |
-| `Data/` | `PlayerTelemetry.cs`, `EnvironmentKit.cs`, `WaveDefinition.cs`, `IPlayerTelemetryReader.cs`, `TelemetrySnapshot.cs`, `PlaystyleSettings.cs`, `PlaystyleProfile.cs`, `PlaystyleProfiler.cs`, `AdaptiveStrategy.cs`, `AdaptiveWavePlan.cs` |
+| `Data/` | `PlayerTelemetry.cs`, `EnvironmentKit.cs`, `WaveDefinition.cs`, `IPlayerTelemetryReader.cs`, `TelemetrySnapshot.cs`, `PlaystyleSettings.cs`, `PlaystyleProfile.cs`, `PlaystyleProfiler.cs`, `AdaptiveStrategy.cs`, `AdaptiveWavePlan.cs`, `ResearchPair.cs` |
 | `Managers/` | `GameManager.cs`, `WaveManager.cs` |
 
 ### Editor scripts (14) — `Assets/_Project/Editor/`
@@ -449,6 +451,23 @@ scene, now with Phase 2 systems), **Adaptive Arena → Build Phase 2 Character A
 Test**. The Phase 1 `Phase1Validator`/`PlayModeSmokeTest` are preserved unchanged as
 historical gates; they intentionally fail against Phase 2 (they assert the removed
 `PrototypeSideGateSpawner` and "exactly 2 enemies").
+
+### Phase 3 comparison and export, 2026-12-18
+
+Character and arena builds succeeded (`arena25_pairChar.log` and
+`arena25_pairArena.log`). All 20 saved wave settings matched `89ce495`.
+The Unity validator passed 41 checks (`arena25_pairValid.log`). The graphics
+test passed 49 checks (`arena25_adaptLivePair.log`). Six opening sword swings
+gave the same melee profile in each mode. Standard kept five basics in wave
+two. Adaptive planned and spawned three basics and two casters. Reverse-order
+deaths recorded one spawn per trial and an incomplete wave. A separate
+PowerShell Import-Csv check matched counts, damage, end health and both
+baselines across four trial summaries and eight waves. Tests used temporary
+three-wave settings, scripted damage and synthetic kills after the opening
+wave. No human outcomes or keyboard hardware were measured.
+The headless repeat passed 49 checks (`arena25_pairHeadless.log`). Phase 2
+passed 63 validation and 34 Play Mode checks with zero runtime errors
+(`arena25_pairStatic.log`, `arena25_pairSmoke.log`).
 
 ### Phase 3 adaptive waves, 2026-12-18
 
@@ -713,11 +732,22 @@ projectiles that cover can intercept. These variants share the Demon prefab,
 root collision and state machine. Enemies never read the telemetry. F3 shows
 the plan and reason. Counts, caps, breaks and spawn safety stay designer-owned.
 
+### Paired comparison
+
+GameManager forwards F5 or F6. WaveManager requires the same key twice
+within four seconds to replace the current run. F5 starts Standard, F6
+starts Adaptive. Restart switches modes once and returns to normal play
+after trial two. Both runs use the same scene and wave definitions.
+ResearchPair reads snapshots and records the applied plan separately from
+the observed behaviour. It writes runs.csv and waves.csv under a random
+pair directory on victory or death. Normal runs are unrecorded. See README
+for the Windows path, time definitions, order and exclusion criteria.
+
 ### Evaluation still needed
 
 Play matched Standard and Adaptive runs on the normal five waves. Review bolt
 visibility, retreat behaviour near walls, difficulty and perceived fairness.
-Local export for comparing runs remains future work.
+Analyse the exported data only after collecting real paired playtests.
 
 ---
 

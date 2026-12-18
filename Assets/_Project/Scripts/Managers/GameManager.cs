@@ -22,6 +22,8 @@ namespace AdaptiveArena.Managers
 
         private void Update()
         {
+            if (waveManager && Input.GetKeyDown(KeyCode.F5)) waveManager.RequestComparison(false);
+            if (waveManager && Input.GetKeyDown(KeyCode.F6)) waveManager.RequestComparison(true);
             // Contextual R: restart on death / run complete, otherwise reset
             // the Phase 1 telemetry readout.
             if (waveManager != null && waveManager.CanRestart && Input.GetKeyDown(restartRunKey))
@@ -30,7 +32,8 @@ namespace AdaptiveArena.Managers
                 return;
             }
 
-            if (resetStatsWithKey && telemetry != null && Input.GetKeyDown(resetStatsKey))
+            if (resetStatsWithKey && telemetry != null && Input.GetKeyDown(resetStatsKey) &&
+                (!waveManager || !waveManager.Comparing))
             {
                 telemetry.ResetStats();
                 Debug.Log("[GameManager] Player telemetry reset.");

@@ -43,14 +43,46 @@ an upgrade prompt; the project was authored and verified against 58f1.
 | `Mouse Wheel` | Cycle Gun ↔ Sword |
 | `V` | Toggle first-person / third-person camera |
 | `F3` | Toggle telemetry, profile and wave plan (hidden at startup) |
+| `F5` twice | Start a recorded pair, Standard first |
+| `F6` twice | Start a recorded pair, Adaptive first |
 | `Esc` | Release cursor (click to re-lock) |
-| `R` | Restart the run while dead/complete, otherwise reset telemetry |
+| `R` | Restart after death or completion, or reset telemetry during normal play |
 
 The HUD shows player health, equipped weapon, crosshair, optional telemetry, the health of the
 enemy under the crosshair, plus the wave counter/total, enemies remaining, wave/intermission
 announcements, the intermission countdown, and the death/RunComplete panels.
 
 ---
+
+## Standard vs Adaptive research
+
+1. Use the same build and settings for every participant. Allow a practice run.
+   Alternate F5 and F6 across participants to help balance practice and fatigue.
+2. Press the chosen key twice within four seconds. The second press replaces
+   the current run. Recording is local and only starts after confirmation.
+3. Play until victory or death. Press R or click Restart for the other mode.
+   R cannot clear statistics during recorded combat. Both trials start with
+   full health, empty history, the gun selected and the same authored waves.
+4. Compare both outcomes on the final screen. Press R again for normal play.
+   Quitting early leaves only finished trials on disk. Use both rows for a pair.
+
+On Windows open `%USERPROFILE%\AppData\LocalLow\DefaultCompany\AdaptiveArena\Research`.
+Each random pair ID has its own folder under `Application.persistentDataPath/Research`.
+Unity also logs the path. No personal identifiers or uploads are required.
+Normal play writes no research files. Batch tests use a separate temporary folder.
+
+- **runs.csv** has one row per finished trial. Use pair_id and trial to join
+  the files. Check for one Standard and one Adaptive row before comparing.
+  Run time includes the opening delay and intermissions. Damage is the raw
+  incoming amount, including any excess on the killing hit.
+- **waves.csv** has one row per cleared or fatal wave. Wave seconds exclude
+  breaks. Death records elapsed time, not a completion time. Compare matching
+  cleared waves and report survival separately. The planned roles cover the
+  full wave. Spawned roles cover only the slots actually used.
+- decision_style comes from the preceding wave. observed_style describes the
+  current wave. Incomplete means the player died before classification.
+  Missing hit distances and partial-wave confidence are blank. Pressure is
+  -1 for relief, 0 for steady or baseline, and 1 for increased pressure.
 
 ## Phase 3 playstyle profile
 
@@ -157,8 +189,8 @@ See [`THIRD_PARTY_ASSETS.md`](THIRD_PARTY_ASSETS.md) for licences and provenance
   and a RunComplete summary after the final wave (waves completed + enemies defeated).
 - **Death + restart** — player death stops the run, clears enemies and shows a death screen;
   the on-screen Restart button or `R` resets health, position, telemetry and counters
-  **without reloading the scene**. `R` restarts only while dead/complete; otherwise it resets
-  telemetry.
+  **without reloading the scene**. During active research trials the telemetry reset
+  shortcut is disabled to preserve measurements.
 - **Imported characters** — one Quaternius **Rogue** (player) and one Quaternius **Demon**
   (enemy) with Idle/Walk/Run, attack and Death animations, driven by generated Animator
   Controllers with root motion disabled. Player visuals are rooted at `PlayerBody` (so
@@ -223,7 +255,7 @@ Assets/_Project/
     UI/       HUDController
     Data/     PlayerTelemetry, EnvironmentKit, WaveDefinition, IPlayerTelemetryReader,
               TelemetrySnapshot, PlaystyleSettings, PlaystyleProfile, PlaystyleProfiler,
-              AdaptiveStrategy, AdaptiveWavePlan
+              AdaptiveStrategy, AdaptiveWavePlan, ResearchPair
     Managers/ GameManager, WaveManager
   Editor/
     ArenaReview.cs                Render arena views and test routes, cameras and combat
@@ -310,7 +342,7 @@ counters. The test also restarts and combines four gunshots with two sword swing
 to check a Balanced result. Live trials check pursuit, retreat, bolt impacts and cover.
 Neither test saves changes to designer tuning or the scene.
 To capture the mixed profile, omit `-nographics` from the Phase 3 smoke command and
-add `-reviewDir "$env:TEMP\ArenaPhase3"`. Unity writes `profile.png` to that directory.
+add `-reviewDir "$env:TEMP\ArenaPhase3"`. Unity writes `profile.png` and `comparison.png` there.
 
 ### Phase 2.5 visual and combat review
 
@@ -334,6 +366,13 @@ four stone steps followed by four grass steps. The optional `-duelPreview` flag 
 a silent 4.5-second MP4 staged with the two visual prefabs and their controllers.
 That clip demonstrates their poses and uses scripted timing. The combat checks
 above use the gameplay components.
+
+### Paired comparison results, 2026-12-18
+
+Both builders passed. Phase 3 passed 41 validation checks and 49 Play Mode
+checks with graphics and again headless. Phase 2 passed 63 validation and
+34 Play Mode checks. Scripted tests covered both trial orders, victories,
+early deaths, CSV contents and restoration of normal play.
 
 ### Adaptive wave results, 2026-12-18
 
@@ -382,7 +421,7 @@ zero-second intermissions, summary, restart and survival-clock checks. See
 
 ## Current scope and limitations
 
-- Three roles share the Demon rig. Human balance evaluation and research export remain pending.
+- Three roles share the Demon rig. Human balance evaluation remains pending.
 - The HUD and summary report telemetry. Pressing `R` during combat resets those statistics.
 - Wind and gameplay effects use synthesised audio. The gun still uses the Rogue's Punch clip.
 - Character visuals/controllers and the scene/prefabs/materials/NavMesh are generated by
@@ -394,5 +433,5 @@ zero-second intermissions, summary, restart and survival-clock checks. See
 ## Next steps
 
 Compare matched Standard and Adaptive runs on the five authored waves.
-Review specialist visibility, damage and pacing with players. Add local
-per-wave exports for the evaluation.
+Review specialist visibility, damage and pacing with players. Use paired CSVs
+to compare survival, damage and clear times.

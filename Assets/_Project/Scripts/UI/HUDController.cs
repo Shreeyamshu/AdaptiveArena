@@ -63,6 +63,7 @@ namespace AdaptiveArena.UI
         [SerializeField] private Text hintsText;
         [SerializeField] private GameObject telemetryPanel;
         [SerializeField] private Text telemetryText;
+        [SerializeField] private Text researchText;
 
         private float _announcementUntil;
 
@@ -113,7 +114,7 @@ namespace AdaptiveArena.UI
 
             if (hintsText != null)
             {
-                hintsText.text = "WASD Move    Shift Sprint    LMB Attack    F3 Stats\n" +
+                hintsText.text = "WASD Move    Shift Sprint    LMB Attack    F3 Stats    F5/F6 Study\n" +
                                  "1 / 2 or Wheel Equip    V View    Esc Cursor    R Restart / Reset";
             }
         }
@@ -125,6 +126,7 @@ namespace AdaptiveArena.UI
 
         private void Update()
         {
+            if (researchText && waveManager) researchText.text = waveManager.ResearchDisplay;
             UpdateHealth();
             UpdateWeapon();
             UpdateTelemetry();
@@ -321,7 +323,7 @@ namespace AdaptiveArena.UI
             if (enemyHealthGroup != null) enemyHealthGroup.SetActive(false);
 
             if (deathText != null) deathText.text = "YOU DIED";
-            if (deathHintText != null) deathHintText.text = "Press R or click Restart";
+            if (deathHintText != null) deathHintText.text = RestartHint;
 
             _announcementUntil = 0f;
             if (announcementText != null) announcementText.text = string.Empty;
@@ -356,8 +358,11 @@ namespace AdaptiveArena.UI
                 $"Damage Taken: {summary.DamageTaken:0}\n" +
                 $"Ranged: {summary.RangedHits}/{summary.RangedShots} ({summary.RangedAccuracy:P0})\n" +
                 $"Melee: {summary.MeleeHits} hits • {summary.MeleeAttacks} swings ({summary.MeleeAccuracy:P0})\n\n" +
-                "Press R or click Restart";
+                RestartHint;
         }
+
+        private string RestartHint => waveManager && waveManager.Comparing
+            ? "Press R to continue" : "Press R or click Restart";
 
         private string FormatTime(float seconds)
         {

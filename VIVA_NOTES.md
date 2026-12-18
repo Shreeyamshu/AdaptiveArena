@@ -255,6 +255,20 @@ observes wave events without polling every frame or changing enemy behaviour.
 
 ---
 
+### Paired evaluation
+
+F5 twice starts Standard then Adaptive. F6 twice reverses the order. Each player
+can act as their own control. Alternate the order across players to reduce
+practice effects. Both modes compute profiles. Only Adaptive changes the mix
+and timing, so this comparison evaluates those two changes together.
+
+ResearchPair writes runs.csv and waves.csv locally. Match rows by pair ID and
+wave number across modes. For example, subtract Standard time from Adaptive
+time only when both waves cleared. Report deaths and waves cleared separately
+so early losses do not appear to be faster wins. Retain only complete pairs
+for paired analysis and report exclusions. The automated trials use scripted
+inputs and temporary settings. They verify the instrument, not player enjoyment.
+
 ## 9. Enemy FSM (talking point)
 
 ```
@@ -484,7 +498,7 @@ Assets/_Project/Prefabs/Enemies/BasicEnemy.prefab
 Assets/_Project/Prefabs/Characters/PlayerVisual.prefab, EnemyVisual.prefab
 Assets/_Project/Animations/Player/Player.controller, Animations/Enemy/Enemy.controller
 Assets/_Project/Materials/*.mat        28 materials including seven project shaders
-Assets/_Project/Scripts/...            35 runtime scripts (Player, Combat, Enemies, AI, Environment, UI, Data, Managers)
+Assets/_Project/Scripts/...            36 runtime scripts (Player, Combat, Enemies, AI, Environment, UI, Data, Managers)
 Assets/_Project/Editor/ArenaBuilder.cs
 Assets/_Project/Editor/CharacterAssetBuilder.cs
 Assets/_Project/Editor/EnvironmentAssetBuilder.cs

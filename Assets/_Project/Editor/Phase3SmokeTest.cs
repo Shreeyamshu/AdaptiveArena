@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.IO;
 using AdaptiveArena.Combat;
 using AdaptiveArena.Data;
 using AdaptiveArena.Enemies;
@@ -53,7 +54,7 @@ namespace AdaptiveArena.EditorTools
                 if (Time.timeSinceLevelLoad < .25f) return;
                 if (test == null)
                 {
-                    deadline = EditorApplication.timeSinceStartup + 90;
+                    deadline = EditorApplication.timeSinceStartup + 150;
                     test = Run();
                 }
                 if (EditorApplication.timeSinceStartup > deadline) throw new TimeoutException("Profile run timed out.");
@@ -302,6 +303,82 @@ namespace AdaptiveArena.EditorTools
             mode.ApplyModifiedPropertiesWithoutUndo();
             waves.StartRun();
             Check(!waves.AdaptiveMode, "Standard mode latched on new run");
+
+            waves.RequestComparison(false);
+            Check(!waves.Comparing && waves.ResearchDisplay.Contains("F5"), "Study requires confirmation");
+            waves.RequestComparison(false);
+            string folder = waves.ResearchFolder;
+            Check(waves.Comparing && !waves.AdaptiveMode && !waves.ApplyWaveDefinitions(fixture),
+                "Study locks the baseline and starts Standard first");
+            string runs = Path.Combine(folder, "runs.csv");
+            string rows = Path.Combine(folder, "waves.csv");
+            for (int trial = 1; trial <= 2; trial++)
+            {
+                bool adaptive = trial == 2;
+                Check(waves.AdaptiveMode == adaptive && telemetry.MeleeAttacks == 0 &&
+                    health.CurrentHealth == health.MaxHealth && waves.Decisions.Count == 0,
+                    "Clean trial start " + trial);
+                weapons.Select(1);
+                // Match actual sword use on the first wave, then clear the rest synthetically.
+                for (int i = 0; i < 3; i++)
+                {
+                    while (waves.EnemiesAlive == 0) yield return null;
+                    var target = Array.Find(Object.FindObjectsOfType<EnemyHealth>(), e => e.IsAlive);
+                    target.GetComponent<BasicEnemy>().enabled = false;
+                    var nav = target.GetComponent<NavMeshAgent>();
+                    nav.isStopped = true;
+                    if (!nav.Warp(new Vector3(0,0,-24.4f))) throw new InvalidOperationException("Trial placement failed");
+                    Physics.SyncTransforms();
+                    while (target.IsAlive)
+                    {
+                        while (!weapons.CurrentWeapon.IsReady) yield return null;
+                        weapons.CurrentWeapon.TryUse(telemetry);
+                    }
+                }
+                Check(profiler.Current.Classification == Style.Melee && waves.CurrentPlan.Wave == 2 &&
+                    waves.CurrentPlan.Casters == (adaptive ? 2 : 0), "Matched melee input, mode-specific response " + trial);
+                health.TakeDamage(12.5f, Vector3.zero, Vector3.up, null);
+                while (!waves.CanRestart)
+                {
+                    foreach (var enemy in Object.FindObjectsOfType<EnemyHealth>())
+                        if (enemy.IsAlive) enemy.TakeDamage(enemy.MaxHealth, Vector3.zero, Vector3.up, null);
+                    yield return null;
+                }
+                var summaries = File.ReadAllLines(runs);
+                var history = File.ReadAllLines(rows);
+                Check(summaries.Length == trial + 1 && history.Length == 3 * trial + 1 &&
+                    summaries[trial].Contains((adaptive ? "Adaptive" : "Standard") + ",Victory,0,3,11,") &&
+                    summaries[trial].Contains(",87.5,100,12.5,") && summaries[trial].Split(',')[0] == Path.GetFileName(folder),
+                    "Run CSV records trial, pair, victory and decimal damage " + trial);
+                string wave = history[trial * 3 - 1];
+                Check(wave.Split(',').Length == history[0].Split(',').Length &&
+                    wave.EndsWith(adaptive ? ",3,0,2,3,0,2" : ",5,0,0,5,0,0"),
+                    "Wave CSV matches plan and actual spawns " + trial);
+                if (trial == 1) waves.RestartRun();
+            }
+            yield return null;
+            var display = hud.transform.Find("Research Text").GetComponent<Text>();
+            Check(display.text.Contains("Standard") && display.text.Contains("Adaptive") &&
+                display.text.Contains("CSV saved"), "Paired results visible on the HUD");
+            if (option >= 0) ArenaReview.Render(Camera.main, args[option+1], "comparison");
+            waves.RestartRun();
+            Check(!waves.Comparing && !waves.AdaptiveMode && waves.ResearchFolder == null,
+                "Normal mode restored after pair");
+            waves.RequestComparison(true);
+            waves.RequestComparison(true);
+            Check(waves.AdaptiveMode && waves.ResearchFolder != folder, "Reverse order creates an independent pair");
+            string reverse = waves.ResearchFolder;
+            for (int trial = 1; trial <= 2; trial++)
+            {
+                while (waves.EnemiesAlive == 0) yield return null;
+                health.TakeDamage(health.MaxHealth, Vector3.zero, Vector3.up, null);
+                var death = File.ReadAllLines(Path.Combine(reverse, "waves.csv"))[trial];
+                Check(death.Contains((trial == 1 ? "Adaptive" : "Standard") + ",1,Death,") &&
+                    death.Contains(",Incomplete,") && death.EndsWith(",3,0,0,1,0,0") &&
+                    File.ReadAllLines(Path.Combine(reverse, "runs.csv"))[trial].Contains(",Death,1,0,0,"),
+                    "Partial death exports actual spawns and no fabricated profile " + trial);
+                if (trial == 1) waves.RestartRun();
+            }
 
             yield return null;
             Check(runtimeError == null, "No runtime errors or exceptions");

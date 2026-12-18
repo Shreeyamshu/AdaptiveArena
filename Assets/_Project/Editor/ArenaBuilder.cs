@@ -1768,6 +1768,11 @@ namespace AdaptiveArena.EditorTools
             runPanelRt.gameObject.SetActive(false);
 
             HUDController hud = canvasGo.AddComponent<HUDController>();
+            RectTransform researchRt = NewUi("Research Text", canvasRt);
+            SetRect(researchRt, new Vector2(.5f, 1f), new Vector2(.5f, 1f), new Vector2(.5f, 1f),
+                new Vector2(0, -20), new Vector2(850, 100));
+            Text research = AddText(researchRt, "", 24, TextAnchor.UpperCenter, new Color(1f,.85f,.54f), font);
+            SetRef(hud, "researchText", research);
             SetRef(hud, "playerHealth", health);
             SetRef(hud, "weaponSwitcher", switcher);
             SetRef(hud, "telemetry", telemetry);

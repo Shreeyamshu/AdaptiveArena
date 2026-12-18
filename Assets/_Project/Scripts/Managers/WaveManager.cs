@@ -89,6 +89,32 @@ namespace AdaptiveArena.Managers
         private readonly List<AdaptiveWavePlan> decisions = new List<AdaptiveWavePlan>(5);
         public IReadOnlyList<AdaptiveWavePlan> Decisions => decisions;
         public bool AdaptiveMode { get; private set; }
+        private ResearchPair pair;
+        private bool? pendingOrder;
+        private float confirmUntil;
+        public bool Comparing => pair != null;
+        public string ResearchFolder => pair?.DirectoryPath;
+        public string ResearchDisplay => pendingOrder.HasValue && Time.unscaledTime < confirmUntil
+            ? "Press " + (pendingOrder.Value ? "F6" : "F5") + " again to restart for research\n" +
+              (pendingOrder.Value ? "Adaptive then Standard" : "Standard then Adaptive") + "   •   Local CSV recording"
+            : pair?.Display ?? "";
+
+        public void RequestComparison(bool adaptiveFirst)
+        {
+            if (Comparing || !strategy || !strategy.IsValid || !profiler || !profiler.isActiveAndEnabled ||
+                !telemetry || !ValidateConfiguration(out _)) return;
+            if (pendingOrder != adaptiveFirst || Time.unscaledTime >= confirmUntil)
+            {
+                pendingOrder = adaptiveFirst;
+                confirmUntil = Time.unscaledTime + 4;
+                return;
+            }
+            StopRun();
+            string root = Application.isBatchMode ? Application.temporaryCachePath : Application.persistentDataPath;
+            pair = new ResearchPair(telemetry, adaptiveFirst,
+                System.IO.Path.Combine(root, Application.isBatchMode ? "ResearchTests" : "Research"));
+            StartRun();
+        }
         public AdaptiveWavePlan CurrentPlan => decisions.Count == 0 ? default : decisions[decisions.Count - 1];
         public AdaptiveWavePlan UpcomingPlan { get; private set; }
 
@@ -237,6 +263,8 @@ namespace AdaptiveArena.Managers
         /// <summary>Stops the run and clears active enemies without restarting.</summary>
         public void StopRun()
         {
+            pair = null;
+            pendingOrder = null;
             StopAllCoroutines();
             _runRoutine = null;
 
@@ -301,6 +329,7 @@ namespace AdaptiveArena.Managers
             }
 
             decisions.Add(plan);
+            pair?.BeginWave();
             SetState(RunState.WaveInProgress);
             WaveStarted?.Invoke(index + 1, TotalWaves);
         }
@@ -343,6 +372,7 @@ namespace AdaptiveArena.Managers
 
             SetState(RunState.WaveCompleted);
             WaveCompleted?.Invoke(_currentWaveIndex + 1);
+            pair?.EndWave(CurrentPlan, CurrentWave, _spawnedThisWave, _defeatedThisWave, profiler.Current, false);
 
             bool isFinalWave = _currentWaveIndex >= TotalWaves - 1;
             if (isFinalWave)
@@ -385,6 +415,7 @@ namespace AdaptiveArena.Managers
             if (spawner != null) spawner.StopSpawning(true);
 
             LastRunSummary = BuildRunSummary();
+            pair?.Finish(false, TotalWaves, _totalDefeated, LastRunSummary.RunDuration);
             SetState(RunState.RunComplete);
 
             if (playerMotor != null) playerMotor.SetInputEnabled(false);
@@ -407,6 +438,10 @@ namespace AdaptiveArena.Managers
                 spawner.StopSpawning(true);
             }
 
+            if (State == RunState.WaveInProgress)
+                pair?.EndWave(CurrentPlan, CurrentWave, _spawnedThisWave, _defeatedThisWave, default, true);
+            pair?.Finish(true, State == RunState.Intermission ? decisions.Count : _currentWaveIndex,
+                _totalDefeated, Time.time - _runStartTime);
             SetState(RunState.PlayerDead);
 
             if (cameraController != null) cameraController.SetCursorLocked(false);
@@ -419,7 +454,8 @@ namespace AdaptiveArena.Managers
         {
             decisions.Clear();
             UpcomingPlan = default;
-            AdaptiveMode = strategy && strategy.Adaptive;
+            pendingOrder = null;
+            if (pair != null && pair.Finished && pair.Trial == 2) pair = null;
             _currentWaveIndex = 0;
             _spawnedThisWave = 0;
             _defeatedThisWave = 0;
@@ -438,6 +474,8 @@ namespace AdaptiveArena.Managers
             if (playerMotor != null) playerMotor.SetInputEnabled(true);
             if (weaponSwitcher != null) weaponSwitcher.Select(0, true);
             if (telemetry != null) telemetry.ResetStats();
+            pair?.BeginRun();
+            AdaptiveMode = pair?.Adaptive ?? (strategy && strategy.Adaptive);
             if (cameraController != null)
             {
                 cameraController.ResetView();
@@ -505,6 +543,7 @@ namespace AdaptiveArena.Managers
         /// </summary>
         public bool ApplyWaveDefinitions(WaveDefinition[] definitions)
         {
+            if (Comparing) return false;
             if (State == RunState.StartingRun ||
                 State == RunState.WaveStarting ||
                 State == RunState.WaveInProgress ||
